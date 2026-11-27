@@ -41,8 +41,15 @@ typedef enum {
   ABOX_MQTT_RUNTIME_UNENROLLED,
   ABOX_MQTT_RUNTIME_BLOCKED,
   ABOX_MQTT_RUNTIME_PROBE_TLS,
-  ABOX_MQTT_RUNTIME_CLOCK_MODE
+  ABOX_MQTT_RUNTIME_CLOCK_MODE,
+  ABOX_MQTT_RUNTIME_RI_QUERY,
+  ABOX_MQTT_RUNTIME_RI_SET,
+  ABOX_MQTT_RUNTIME_RI_VERIFY
 } ABoxMqttRuntimeState;
+typedef enum {
+  ABOX_MQTT_RI_UNCHECKED, ABOX_MQTT_RI_OFF,
+  ABOX_MQTT_RI_REJECTED, ABOX_MQTT_RI_READBACK_FAILED
+} ABoxMqttRiOutcome;
 typedef struct {
   void *user;
   void (*set_paused)(void *, uint8_t);
@@ -96,6 +103,7 @@ typedef struct {
   uint8_t require_tls;
   /* NULL retains legacy behavior; otherwise PSK waits for this modem identity. */
   const ABoxEc800Diagnostics *firmware_diagnostics;
+  uint8_t disable_other_ri;
 } ABoxMqttRuntimeOptions;
 /* Standard STM32F105/EC800 wiring; callers still supply product lifecycle
  * callbacks and may override timeouts for a bench fault-injection build. */
@@ -116,8 +124,11 @@ typedef struct {
   uint64_t operation;
   ABoxMqttRuntimeState state;
   uint32_t started;
-  uint8_t waiting, disconnect_step, active_tls, initialized, candidate_staged, recovering;
-  uint8_t blocked, tls_probe_result, tls_probe_complete, safety_locked, tls_probe_retried;
+  uint8_t waiting, disconnect_step;
+  /* Pack boolean latches to preserve the F105 runtime's static RAM budget. */
+  uint8_t active_tls : 1, initialized : 1, candidate_staged : 1, recovering : 1;
+  uint8_t blocked : 1, tls_probe_complete : 1, safety_locked : 1, tls_probe_retried : 1;
+  uint8_t tls_probe_result : 2, ri_mode : 2, ri_outcome : 2; /* ABoxMqttRiOutcome */
   ABoxMqttConfig requested, active;
   char host[64], username[32], password[64];
   char active_host[64], active_username[32], active_password[64];

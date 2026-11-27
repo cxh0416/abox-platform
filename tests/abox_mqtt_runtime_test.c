@@ -8,6 +8,7 @@ typedef struct {
     uint32_t now;
     uint8_t paused, security, connected, ready;
     unsigned writes, revokes, transport_stops, modem_resets;
+    unsigned ri_reports;
     uint8_t reconfig_required;
     int transport_stop_result;
     char last_command[128];
@@ -50,6 +51,75 @@ static uint8_t clock_invalid(void *context) { (void)context; return 0U; }
 static uint8_t yes(void *context) { (void)context; return 1U; }
 static void revoke(void *context) { ++((Fixture *)context)->revokes; }
 
+static void track_ri_report(void *user, ABoxMqttRuntimeState state, const char *detail)
+{
+    if (state == ABOX_MQTT_RUNTIME_WAIT_CA && !strncmp(detail, "ri-other-", 9U))
+        ++((Fixture *)user)->ri_reports;
+}
+
+/* Exercise query, conditional write and verification through the real AT queue.
+ * NULL models a timeout; an empty reply models a local AT reset without RDY. */
+static void test_other_ri(const ABoxMqttRuntimePort *ports, int v4,
+                          const char *initial, const char *set_reply, const char *verify,
+                          ABoxMqttRiOutcome expected)
+{
+    Fixture f = {0};
+    ABoxMqttRuntime runtime;
+    ABoxEc800At at;
+    ABoxEc800AtPort at_port = {.context = &f, .tick_ms = tick, .write = write_at};
+    ABoxMqttRuntimePort port = *ports;
+    ABoxMqttRuntimeOptions options;
+    const ABoxMqttConfig cfg = {"secure.example", 8883U, "u", "p", 1U, 0U};
+    unsigned pass, queries = 0U, sets = 0U;
+    port.user = &f;
+    port.state_changed = track_ri_report;
+    port.mqtt_stop = transport_stop;
+    f.connected = f.ready = f.transport_stop_result = 1;
+    if (v4) ABoxMqttRuntimeOptions_V4Ec800(&options, 20U, 0U);
+    else ABoxMqttRuntimeOptions_StandardEc800(&options, 20U, 0U);
+    assert(ABoxEc800At_Init(&at, &at_port));
+    assert(ABoxMqttRuntime_Init(&runtime, &at, &port, &options, &cfg, f.now));
+    for (pass = 0; pass < 3; ++pass) {
+        unsigned step;
+        if (pass == 1) assert(ABoxMqttRuntime_Apply(&runtime, &cfg, f.now));
+        if (pass == 2) ABoxEc800At_Feed(&at, (const uint8_t *)"RDY\r\n", 5U);
+        for (step = 0; step < 100U && !ABoxMqttRuntime_IsReady(&runtime); ++step) {
+            const char *reply = "OK\r\n";
+            ABoxMqttRuntime_Poll(&runtime, ++f.now);
+            ABoxEc800At_Task(&at);
+            if (!at.active_valid) continue;
+            if (!strcmp(f.last_command, "AT+QCFG=\"urc/ri/other\"\r\n")) {
+                assert(pass != 1 && v4);
+                ++queries;
+                reply = runtime.state == ABOX_MQTT_RUNTIME_RI_VERIFY ? verify : initial;
+            } else if (!strcmp(f.last_command, "AT+QCFG=\"urc/ri/other\",\"off\"\r\n")) {
+                assert(pass != 1 && v4 && set_reply);
+                ++sets;
+                reply = set_reply;
+            }
+            if (!reply) {
+                f.now += options.command_timeout_ms + 1U;
+                ABoxEc800At_Task(&at);
+            } else if (!*reply) {
+                ABoxEc800At_Reset(&at);
+            } else {
+                ABoxEc800At_Feed(&at, (const uint8_t *)reply, (uint16_t)strlen(reply));
+            }
+            if (v4 && expected == ABOX_MQTT_RI_UNCHECKED) {
+                ABoxMqttRuntime_Poll(&runtime, f.now);
+                assert(at.quarantined && runtime.state == ABOX_MQTT_RUNTIME_BLOCKED);
+                assert(ABoxMqttRuntime_NeedsModemRecovery(&runtime) && !f.ri_reports);
+                return;
+            }
+        }
+        assert(ABoxMqttRuntime_IsReady(&runtime) && runtime.ri_outcome == expected);
+        unsigned boots = pass == 2 ? 2U : 1U;
+        assert(f.ri_reports == (v4 ? boots : 0U));
+        assert(queries == boots * (v4 + (verify != NULL)));
+        assert(sets == boots * (set_reply != NULL));
+    }
+}
+
 int main(void)
 {
     ABoxMqttRuntimeOptions standard;
@@ -82,6 +152,21 @@ int main(void)
     port.apply_config = apply; port.mqtt_task = mqtt_task;
     port.mqtt_ready = ready; port.mqtt_connected = connected;
     port.ca_ready = yes; port.time_valid = yes; port.before_network_change = revoke;
+    {
+        const char *pulse = "+QCFG: \"urc/ri/other\",\"pulse\",120,1\r\nOK\r\n";
+        const char *off = "+QCFG: \"urc/ri/other\",\"off\",120,1\r\nOK\r\n";
+        test_other_ri(&port, 1, pulse, "OK\r\n", off, ABOX_MQTT_RI_OFF);
+        test_other_ri(&port, 1, off, NULL, NULL, ABOX_MQTT_RI_OFF);
+        test_other_ri(&port, 1, "ERROR\r\n", NULL, NULL, ABOX_MQTT_RI_REJECTED);
+        test_other_ri(&port, 1, pulse, "+CME ERROR: 4\r\n", NULL, ABOX_MQTT_RI_REJECTED);
+        test_other_ri(&port, 1, pulse, "OK\r\n", pulse, ABOX_MQTT_RI_READBACK_FAILED);
+        test_other_ri(&port, 1, "+QCFG: \"unrelated\",\"off\"\r\nOK\r\n",
+                      NULL, NULL, ABOX_MQTT_RI_READBACK_FAILED);
+        test_other_ri(&port, 1, NULL, NULL, NULL, ABOX_MQTT_RI_UNCHECKED);
+        test_other_ri(&port, 1, "SEND OK\r\n", NULL, NULL, ABOX_MQTT_RI_UNCHECKED);
+        test_other_ri(&port, 1, "", NULL, NULL, ABOX_MQTT_RI_UNCHECKED);
+        test_other_ri(&port, 0, NULL, NULL, NULL, ABOX_MQTT_RI_UNCHECKED);
+    }
     options.owner = 20U; options.command_timeout_ms = 5000U;
     options.tls_timeout_ms = 30000U; options.connect_timeout_ms = 60000U;
     options.subscribe_timeout_ms = 60000U; options.ca_file = "UFS:ca.pem";

@@ -3,6 +3,8 @@
 #include <string.h>
 
 enum { TLS_PROBE_NO_RANGE, TLS_PROBE_SUPPORTED, TLS_PROBE_UNSUPPORTED };
+enum { RI_MODE_UNKNOWN, RI_MODE_OFF, RI_MODE_ENABLED, RI_REPLY_REJECTED };
+#define RI_QUERY "AT+QCFG=\"urc/ri/other\""
 #define TLS_PROBE_RETRY_DELAY_MS 1000U
 
 void ABoxMqttRuntimeOptions_StandardEc800(ABoxMqttRuntimeOptions *o,
@@ -26,7 +28,10 @@ void ABoxMqttRuntimeOptions_StandardEc800(ABoxMqttRuntimeOptions *o,
 void ABoxMqttRuntimeOptions_V4Ec800(ABoxMqttRuntimeOptions *o,
                                     uint32_t owner, uint8_t tls_profile_id) {
   ABoxMqttRuntimeOptions_StandardEc800(o, owner, tls_profile_id);
-  if (o) o->require_tls = 1U;
+  if (o) {
+    o->require_tls = 1U;
+    o->disable_other_ri = 1U;
+  }
 }
 static uint8_t copy_text(char *d, uint16_t c, const char *s) {
   size_t n;
@@ -130,6 +135,21 @@ static void prepare_tls(ABoxMqttRuntime *r, uint32_t now) {
   }
   state(r, ABOX_MQTT_RUNTIME_PREPARE, "prepare");
 }
+static uint8_t other_ri_mode(const char *line) {
+  const char *key = "\"urc/ri/other\",";
+  const char *mode, *end;
+  if (strncmp(line, "+QCFG:", 6U)) return RI_MODE_UNKNOWN;
+  line += 6U;
+  while (*line == ' ') ++line;
+  if (strncmp(line, key, strlen(key))) return RI_MODE_UNKNOWN;
+  line += strlen(key);
+  while (*line == ' ') ++line;
+  if (*line != '"') return RI_MODE_UNKNOWN;
+  mode = line + 1;
+  end = strchr(mode, '"');
+  if (!end || end == mode || (end[1] && end[1] != ',')) return RI_MODE_UNKNOWN;
+  return end - mode == 3 && !memcmp(mode, "off", 3U) ? RI_MODE_OFF : RI_MODE_ENABLED;
+}
 static void event(ABoxEc800Event e, const uint8_t *d, uint16_t n, void *u) {
   ABoxMqttRuntime *r = u;
   char l[48];
@@ -151,6 +171,15 @@ static void event(ABoxEc800Event e, const uint8_t *d, uint16_t n, void *u) {
       end == ')' && low <= high && high <= UINT8_MAX)
     r->tls_probe_result = low <= r->options.tls_context && high >= r->options.tls_context
                               ? TLS_PROBE_SUPPORTED : TLS_PROBE_UNSUPPORTED;
+  if (r->state >= ABOX_MQTT_RUNTIME_RI_QUERY && r->state <= ABOX_MQTT_RUNTIME_RI_VERIFY &&
+      ABoxEc800At_IsActive(r->adapter.at, r->options.owner)) {
+    if (!strcmp(l, "ERROR") || !strcmp(l, "+CME ERROR") || !strncmp(l, "+CME ERROR:", 11U)) {
+      r->ri_mode = RI_REPLY_REJECTED;
+    } else if (r->state != ABOX_MQTT_RUNTIME_RI_SET) {
+      uint8_t mode = other_ri_mode(l);
+      if (mode != RI_MODE_UNKNOWN) r->ri_mode = mode;
+    }
+  }
   if (r->callbacks.observe_modem_line)
     r->callbacks.observe_modem_line(r->callbacks.user, l);
 }
@@ -474,12 +503,58 @@ static void connect_poll(ABoxMqttRuntime *r, uint32_t now) {
   }
 }
 
+static void submit_ri(ABoxMqttRuntime *r, ABoxMqttRuntimeState next) {
+  const char *cmd = next == ABOX_MQTT_RUNTIME_RI_SET ? RI_QUERY ",\"off\"" : RI_QUERY;
+  if (r->adapter.at->quarantined) {
+    fail(r, "ri-other-at");
+    return;
+  }
+  if (!r->command.submit(r->command.context, cmd, r->options.command_timeout_ms,
+                         &r->operation)) return;
+  r->ri_mode = RI_MODE_UNKNOWN;
+  state(r, next, "ri-other");
+}
+static void poll_ri(ABoxMqttRuntime *r) {
+  ABoxAsyncStatus s = r->command.poll(r->command.context, r->operation);
+  const char *stage;
+  if (s == ABOX_ASYNC_PENDING) return;
+  if (s == ABOX_ASYNC_ERROR && r->ri_mode == RI_REPLY_REJECTED && !r->adapter.at->quarantined) {
+    r->ri_outcome = ABOX_MQTT_RI_REJECTED;
+    stage = "ri-other-rejected";
+  } else if (s != ABOX_ASYNC_OK || r->adapter.at->quarantined) {
+    /* Adapter errors also include a local AT reset or an unrelated SEND OK. */
+    if (!r->adapter.at->quarantined) ABoxEc800At_Quarantine(r->adapter.at);
+    fail(r, "ri-other-at");
+    return;
+  } else if (r->state == ABOX_MQTT_RUNTIME_RI_SET) {
+    submit_ri(r, ABOX_MQTT_RUNTIME_RI_VERIFY);
+    return;
+  } else if (r->ri_mode == RI_MODE_OFF) {
+    r->ri_outcome = ABOX_MQTT_RI_OFF;
+    stage = "ri-other-off";
+  } else if (r->state == ABOX_MQTT_RUNTIME_RI_QUERY && r->ri_mode == RI_MODE_ENABLED) {
+    submit_ri(r, ABOX_MQTT_RUNTIME_RI_SET);
+    return;
+  } else {
+    r->ri_outcome = ABOX_MQTT_RI_READBACK_FAILED;
+    stage = "ri-other-readback";
+  }
+  state(r, ABOX_MQTT_RUNTIME_WAIT_CA, stage);
+}
 static void prepare_poll(ABoxMqttRuntime *r, uint32_t now) {
   ABoxAsyncStatus s;
+  if (r->state >= ABOX_MQTT_RUNTIME_RI_QUERY && r->state <= ABOX_MQTT_RUNTIME_RI_VERIFY) {
+    poll_ri(r);
+    return;
+  }
   if (r->state == ABOX_MQTT_RUNTIME_WAIT_CA) {
     if (r->requested.tls_credentials.mode == ABOX_TLS_AUTH_CA &&
         !r->callbacks.ca_ready(r->callbacks.user))
       return;
+    if (r->options.disable_other_ri && r->ri_outcome == ABOX_MQTT_RI_UNCHECKED) {
+      submit_ri(r, ABOX_MQTT_RUNTIME_RI_QUERY);
+      return;
+    }
     if (r->options.probe_tls_capability && !r->tls_probe_complete) {
       if (r->tls_probe_retried && (uint32_t)(now - r->started) < TLS_PROBE_RETRY_DELAY_MS)
         return;
@@ -638,6 +713,7 @@ void ABoxMqttRuntime_OnModemReset(ABoxMqttRuntime *r, uint32_t now) {
   stopping = r->state >= ABOX_MQTT_RUNTIME_STOP_WAIT_DRAIN &&
              r->state <= ABOX_MQTT_RUNTIME_STOP_UNBIND;
   ABoxEc800CommandAdapter_OnModemReset(&r->adapter);
+  r->ri_outcome = ABOX_MQTT_RI_UNCHECKED;
   ABoxEc800Tls_OnModemReset(&r->tls);
   if (r->options.probe_tls_capability) {
     r->tls_probe_complete = 0U;
