@@ -85,12 +85,13 @@ typedef struct {
     ABoxHttpsUfsDoneFn downloader_done;
     void *downloader_done_user;
     uint8_t direct_supported;
-    ABoxBootV2NorWriter nor_writer;
 } Context;
 
 /* Product linker scripts place this reset-scratch context after the fixed
  * fault mailbox so it does not consume normal BSS. */
 static Context g __attribute__((section(".ota_work")));
+/* A NOR write starts with Writer_Init. It needs no reset-retained scratch. */
+static ABoxBootV2NorWriter g_nor_writer;
 /* Unlike OTA scratch, normal BSS is cleared by every App startup. */
 static uint8_t g_initialized;
 const char g_abox_boot_v2_stable_seed_source_marker[]
@@ -684,7 +685,7 @@ static void provision_succeeded(void)
 
 static void begin_nor_stage(void)
 {
-    if (!ABoxBootV2NorWriter_Init(&g.nor_writer, g.cfg.nor, g.slot, g.expected_size, g.expected_crc)) {
+    if (!ABoxBootV2NorWriter_Init(&g_nor_writer, g.cfg.nor, g.slot, g.expected_size, g.expected_crc)) {
         download_fail(ABOX_BOOT_V2_APP_ERROR_NOR);
         return;
     }
@@ -1140,7 +1141,7 @@ static void nor_task(void)
     ABoxNorResult result;
     switch (g.state) {
     case ST_NOR_ERASE:
-        result = ABoxBootV2NorWriter_EraseTask(&g.nor_writer);
+        result = ABoxBootV2NorWriter_EraseTask(&g_nor_writer);
         if (result == ABOX_NOR_OK) {
             if (g.seeding) {
                 g.state = ST_NOR_COPY;
@@ -1152,7 +1153,7 @@ static void nor_task(void)
         }
         break;
     case ST_NOR_COPY: {
-        uint32_t offset = g.nor_writer.offset;
+        uint32_t offset = g_nor_writer.offset;
         uint32_t remaining = (g.seeding ? g.expected_size : g.read_size) - offset;
         uint32_t length = ABOX_NOR_PAGE_SIZE - offset % ABOX_NOR_PAGE_SIZE;
         if (length > remaining) length = remaining;
@@ -1162,9 +1163,9 @@ static void nor_task(void)
             download_fail(ABOX_BOOT_V2_APP_ERROR_STATE);
             return;
         }
-        result = ABoxBootV2NorWriter_Append(&g.nor_writer, source, length);
+        result = ABoxBootV2NorWriter_Append(&g_nor_writer, source, length);
         if (result != ABOX_NOR_OK || length != remaining) break;
-        g.downloaded = g.nor_writer.offset;
+        g.downloaded = g_nor_writer.offset;
         if (g.seeding) {
             g.state = ST_NOR_VERIFY;
         } else if (g.downloaded == g.expected_size) {
@@ -1177,7 +1178,7 @@ static void nor_task(void)
         break;
     }
     case ST_NOR_VERIFY:
-        result = ABoxBootV2NorWriter_VerifyTask(&g.nor_writer, g.port.transfer_buffer,
+        result = ABoxBootV2NorWriter_VerifyTask(&g_nor_writer, g.port.transfer_buffer,
                                               ABOX_BOOT_V2_APP_RAW_CHUNK);
         if (result == ABOX_NOR_OK) commit_verified_candidate();
         break;

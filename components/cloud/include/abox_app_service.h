@@ -56,6 +56,9 @@ int ABoxAppService_Init(ABoxAppService *service, ABoxEc800At *at,
  * refreshes it before timed callbacks after RX and other work. */
 void ABoxAppService_Poll(ABoxAppService *service, uint32_t now);
 void ABoxAppService_Event(ABoxAppService *service, ABoxAppServiceEvent event);
+/* In the owner task, cut the rail and invalidate the old AT session before a
+ * board-specific change. The caller starts the next EC Power on sequence. */
+void ABoxAppService_StopModemForRestart(ABoxAppService *service);
 #ifdef __cplusplus
 }
 #endif

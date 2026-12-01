@@ -19,7 +19,7 @@ python "$target/tools/verify_boot_artifact.py" build/boot-gd32/Release/ABox_GD_B
 
 链接脚本将 `0x08007000..0x080077FF` 留作受控台架测试页，禁止 Boot 代码和数据占用。仅专用测试构建可使用该页；写入前须核对页内预期填充值，并在测试后从已核对的原 Boot 制品恢复该页。普通 Boot 不访问该页。
 
-## V3.3 NOR Boot 参考构建
+## V3 NOR Boot 参考构建
 
 ```powershell
 cmake -S targets/gd32f105_abox_boot -B build/boot/v3-nor -G Ninja '-DCMAKE_BUILD_TYPE=Release' '-DCMAKE_TOOLCHAIN_FILE=gcc-arm-none-eabi.cmake' '-DABOX_GD_BOOT_NOR_AB=ON'
@@ -27,4 +27,4 @@ cmake --build build/boot/v3-nor --target ABox_GD_Boot
 python targets/gd32f105_abox_boot/tools/verify_boot_artifact.py --nor build/boot/v3-nor/ABox_GD_V3_NOR_Boot.bin
 ```
 
-V3 构建输出为 `ABox_GD_V3_NOR_Boot.bin`，描述符为 `abox-boot-2.3.0-gd-v3-nor` 并声明 `NOR_AB`。该构建从板载 NOR 安装和回滚，启动期间关闭 EC800 电源。产品从已验证的配套 App 和 Boot 构建发布。V1 的冻结制品继续使用上述 UFS 路径。
+V3 构建输出为 `ABox_GD_V3_NOR_Boot.bin`，描述符为 `abox-boot-2.3.0-gd-v3-nor` 并声明 `NOR_AB`。该构建从板载 NOR 安装和回滚，启动期间关闭 EC800 电源。产品正式构建使用 [V3 冻结 Boot](dist/ABox_GD_V3_NOR_Boot.bin) 和[校验清单](dist/manifest-v3-nor.json)。V1 的冻结 Boot 使用上述 UFS 路径。

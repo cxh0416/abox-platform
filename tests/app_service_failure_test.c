@@ -11,6 +11,7 @@ static ABoxMqttEc800Rx mqtt_rx;
 static unsigned messages;
 void EC_Power_Task(void) { }
 int EC_Power_IsOnDone(void) { return power_done; }
+void EC_Power_ForceOff(void) { assert(0); }
 void EC_Power_StartRestartSequence(void) { ++restarts; power_done=0; }
 int ABoxBootV2App_IsBusy(void) { return 0; }
 void ABoxBootV2App_Task(void) { }

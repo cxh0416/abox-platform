@@ -10,6 +10,7 @@ static ABoxAppService service;
 static void record(char c) { trace[used++] = c; trace[used] = 0; }
 void EC_Power_Task(void) { record('P'); }
 int EC_Power_IsOnDone(void) { return power_done; }
+void EC_Power_ForceOff(void) { record('F'); power_done=0; }
 void EC_Power_StartRestartSequence(void) { record('Z'); power_done=0; }
 void ABoxEc800At_OnModemReset(ABoxEc800At *at) { (void)at; record('F'); }
 int ABoxBootV2App_IsBusy(void) { return ota_busy; }
@@ -99,5 +100,10 @@ int main(void)
     used=0; maintenance_busy=1;
     ABoxAppService_Poll(&service, 480005U);
     assert(strcmp(trace, "PRGADOBEH") == 0); /* restore failure still locks */
+
+    used = 0; power_done = 1;
+    ABoxAppService_StopModemForRestart(&service);
+    assert(strcmp(trace, "FNX") == 0);
+    assert(service.reset_pending && !power_done);
     return 0;
 }

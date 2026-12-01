@@ -51,4 +51,4 @@ V1 选择 GD32F105，V2 选择 STM32F105；Boot、链接布局和板上引脚以
 - 定时器寄存器序列 DMA burst 的可选请求受芯片 DMA 映射约束；直接写入控制寄存器可能使软件缓存失效，恢复方式见 `abox_timer.h`。
 - USB 枚举、类协议和 OTG 协商消息由上层实现；公共层提供控制器数据通道及 OTG 角色切换能力。
 
-V3.3 使用 `gd32f105_ec800_v3` 和 `ABOX_BOARD_VERSION=v3`，复用 GD32F105 后端。板级资源、NOR 能力选择与台架验证见 [V3.3 接入与验收](../docs/internal/abox-v3-bringup.md)。
+V3 使用 `gd32f105_ec800_v3` 和 `ABOX_BOARD_VERSION=v3`，复用 GD32F105 后端。板级资源、NOR 能力选择与台架验证见 [V3 接入与验收](../docs/internal/abox-v3-bringup.md)。

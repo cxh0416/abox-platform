@@ -9,7 +9,7 @@ typedef enum {
 } ABoxBoardV3Sim;
 
 /* Call after Board_Init and while the modem/SIM supply is off and discharged.
- * The board rejects changes while its EC800 supply enable is asserted. */
+ * Returns success after reading back the new level. Rejects changes while the supply is on. */
 int ABoxBoardV3_SelectSim(ABoxBoardV3Sim sim);
 void ABoxBoardV3_SetBuzzer(uint8_t on);
 

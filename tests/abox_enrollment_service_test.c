@@ -12,6 +12,7 @@ static ABoxEnrollmentService *enrolling;
 static ABoxEc800Rx rx;
 void EC_Power_Task(void) { }
 int EC_Power_IsOnDone(void) { return power_done; }
+void EC_Power_ForceOff(void) { assert(0); }
 void EC_Power_StartRestartSequence(void) { ++resets; power_done = 0; }
 void ABoxBootV2App_Task(void) { }
 int ABoxBootV2App_IsBusy(void) { return 0; }

@@ -24,6 +24,7 @@ typedef struct {
     uint32_t updated_at_ms;
     uint16_t last_cme;
     uint8_t valid, registration, last_result;
+    uint8_t pdp_valid, pdp_active, sim_check;
 } ABoxEc800DiagSnapshot;
 typedef struct {
     ABoxEc800At *at;
@@ -32,6 +33,7 @@ typedef struct {
     uint32_t checked_at_ms, due_ms, firmware_due_ms;
     uint8_t pending, step, observed, sim, registration_valid;
     uint8_t firmware_probe_enabled, firmware, firmware_candidate;
+    uint8_t pdp_probe_enabled, pdp_observed;
 } ABoxEc800Diagnostics;
 
 /* Poll/get/reset in the existing UART owner task. No GPIO, reset request,
@@ -46,6 +48,8 @@ static inline const char *ABoxEc800Firmware_Contract(ABoxEc800Firmware firmware,
            firmware == ABOX_EC800_FIRMWARE_A18 ? a18 : NULL;
 }
 void ABoxEc800Diagnostics_EnableFirmwareProbe(ABoxEc800Diagnostics *);
+/* When registered, optionally read data context 1 directly from the modem. */
+void ABoxEc800Diagnostics_EnablePdpProbe(ABoxEc800Diagnostics *);
 ABoxEc800Firmware ABoxEc800Diagnostics_Firmware(const ABoxEc800Diagnostics *);
 void ABoxEc800Diagnostics_Poll(ABoxEc800Diagnostics *, uint32_t now_ms,
     uint8_t may_query, uint8_t attached, uint8_t pdp_active, uint8_t mqtt_ready);
