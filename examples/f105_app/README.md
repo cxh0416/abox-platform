@@ -18,7 +18,7 @@ cmake --build build/examples/f105-st
 
 另设 `-DABOX_EXAMPLE_USB=ON`，用 `abox_platform_attach_usb` 将 USB 控制器及对应厂商驱动编入并强制链接。`ABOX_EXAMPLE_EXTRA_HAL=ON` 还通过 `abox_platform_attach_usb_otg` 编入 OTG 信令和自动角色接管，因此也会编入 USB 后端。示例不会配置 USB 引脚或供电，也不会启动控制器；实际设备的时钟、VBUS、引脚、IRQ 和上层 USB 协议栈由产品负责。
 
-## V3.3 参考构建
+## V3 参考构建
 
 ```powershell
 cmake -S examples/f105_app -B build/examples/f105-v3 -G Ninja '-DCMAKE_BUILD_TYPE=Release' '-DCMAKE_TOOLCHAIN_FILE=../../cmake/toolchains/gcc-arm-none-eabi-f105.cmake' '-DABOX_HARDWARE=gd32f105_ec800_v3' '-DABOX_BOARD_VERSION=v3' '-DABOX_EXAMPLE_NOR_IDEM=ON' '-DABOX_EXAMPLE_NOR_OTA=ON'
@@ -31,4 +31,4 @@ ctest --test-dir build/host -R 'gd32f105_v3_board|idem_nor|boot_v2_app|f105_exam
 
 防重容量可用 `-DABOX_NOR_IDEM_KIB=1536` 配置，单位为 KiB，默认保留 1.5 MiB 防重和 2 MiB 未分配空间。
 
-台架专用选项 `ABOX_EXAMPLE_NOR_PROBE=ON` 在每次启动时擦写并恢复 NOR 的 `0x07F000–0x07FFFF`，跨页写入的测试结果见 `g_abox_example_nor_probe`，1 为通过，2 为失败。板级接入见 [V3.3 接入与验收](../../docs/internal/abox-v3-bringup.md)。
+台架专用选项 `ABOX_EXAMPLE_NOR_PROBE=ON` 在每次启动时擦写并恢复 NOR 的 `0x07F000–0x07FFFF`，跨页写入的测试结果见 `g_abox_example_nor_probe`，1 为通过，2 为失败。板级接入见 [V3 接入与验收](../../docs/internal/abox-v3-bringup.md)。

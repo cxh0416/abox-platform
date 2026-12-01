@@ -99,5 +99,27 @@ int main(void)
     query(&d, "AT+CMEE=1", "\r\nOK\r\n");
     query(&d, "AT+CPIN?", "\r\n+CME ERROR: 10\r\n");
     assert(d.snapshot.valid && d.snapshot.state == ABOX_EC800_DIAG_SIM_NOT_INSERTED);
+    const uint8_t absent_check = d.snapshot.sim_check;
+    assert(absent_check != 0U);
+    ABoxEc800Diagnostics_EnablePdpProbe(&d);
+    now += ABOX_EC800_DIAG_RETRY_MS;
+    query(&d, "AT+QGMR", "\r\nEC800ECNLCR01A18M04\r\nOK\r\n");
+    query(&d, "AT+CMEE=1", "\r\nOK\r\n");
+    assert(d.snapshot.sim_check == absent_check);
+    query(&d, "AT+CPIN?", "\r\n+CPIN: READY\r\nOK\r\n");
+    assert(d.snapshot.sim_check == (uint8_t)(absent_check + 1U));
+    query(&d, "AT+CEREG?", "\r\n+CEREG: 0,5\r\nOK\r\n");
+    assert(!d.snapshot.pdp_valid);
+    query(&d, "AT+QIACT?", "\r\n+QIACT: 2,1,1,0\r\nOK\r\n");
+    assert(d.snapshot.pdp_valid && !d.snapshot.pdp_active);
+    ABoxEc800Diagnostics_Poll(&d, now, 0, 0, 0, 0);
+    assert(d.snapshot.state == ABOX_EC800_DIAG_DATA_NOT_READY);
+    now += ABOX_EC800_DIAG_RETRY_MS;
+    query(&d, "AT+CPIN?", "\r\n+CPIN: READY\r\nOK\r\n");
+    query(&d, "AT+CEREG?", "\r\n+CEREG: 0,1\r\nOK\r\n");
+    query(&d, "AT+QIACT?", "\r\n+QIACT: 1,1,1,0\r\nOK\r\n");
+    assert(d.snapshot.pdp_valid && d.snapshot.pdp_active);
+    feed(&at, "\r\nRDY\r\n");
+    assert(!d.snapshot.pdp_valid && !d.snapshot.pdp_active && !d.snapshot.sim_check);
     return 0;
 }

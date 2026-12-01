@@ -9,6 +9,7 @@ static int restart_interrupt;
 static int workspace_borrowed;
 void EC_Power_Task(void) { }
 int EC_Power_IsOnDone(void) { return 1; }
+void EC_Power_ForceOff(void) { assert(0); }
 void EC_Power_StartRestartSequence(void) { assert(0); }
 int ABoxBootV2App_IsBusy(void) { return 0; }
 void ABoxBootV2App_Task(void) { ++otas; }

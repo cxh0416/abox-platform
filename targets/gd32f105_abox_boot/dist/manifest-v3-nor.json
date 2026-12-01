@@ -1,0 +1,22 @@
+{
+  "manifest_version": 1,
+  "target": "gd32f105_abox_boot_v3_nor",
+  "mcu": "GD32F105RCT6",
+  "hardware_contract": "abox_gd32f105_ec800_v3",
+  "boot_version": "abox-boot-2.3.0-gd-v3-nor",
+  "load_address": "0x08000000",
+  "app_address": "0x08008000",
+  "boot_state_pages": [
+    "0x0803E800",
+    "0x0803F000"
+  ],
+  "config_page": "0x0803F800",
+  "size": 32768,
+  "crc32": "95604413",
+  "sha256": "243ca72ace588b651c8748082b9d0072a259701e5aefe6bd423e71b9d9a87473",
+  "source_commit": "df318e29a4f07e0ba42a302b922bae47ae94fa6c",
+  "configuration": "Release",
+  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119",
+  "boot_features": "0x0000001D",
+  "ota_scheme": "boot_v2_nor"
+}

@@ -27,6 +27,10 @@ typedef struct {
 
 /* Bind this instance before use; replaces the serial port event callbacks. */
 int ABoxSerialTransaction_Init(ABoxSerialTransaction *transaction, ABoxUartId uart);
+typedef int (*ABoxSerialTransactionSend)(ABoxUartId uart, const uint8_t *data,
+                                        uint16_t size, uint32_t timeout_ms);
+int ABoxSerialTransaction_BeginWithSend(ABoxSerialTransaction *transaction,
+    const uint8_t *request, uint16_t size, uint32_t timeout_ms, ABoxSerialTransactionSend send);
 int ABoxSerialTransaction_Begin(ABoxSerialTransaction *transaction,
                                 const uint8_t *request, uint16_t size, uint32_t timeout_ms);
 /* 1 = chunk copied, 0 = no chunk yet, -1 = transport error/overflow or too

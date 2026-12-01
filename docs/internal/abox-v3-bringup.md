@@ -1,4 +1,4 @@
-# ABox V3.3 接入与验收
+# ABox V3 接入与验收
 
 内部资料，不作为业务对接协议对外交付。
 
@@ -6,7 +6,7 @@
 
 F105 App 使用 `HARDWARE gd32f105_ec800_v3` 和 `ABOX_BOARD_VERSION=v3`。GD32F105RCT6 使用 8 MHz 晶振。调用 `ABoxBoard_Init` 后再初始化 `ABoxBoardIo`、CAN 和产品逻辑。V3 输出有效位是 `ABOX_BOARD_IO_V3_OUTPUTS`。产品将实际允许驱动的通道传给 `ABoxBoardIo_Init`。
 
-| 功能 | V3.3 资源和接口 |
+| 功能 | V3 资源和接口 |
 |---|---|
 | 端子 B4–B11 | PC3/2/1/0、PB7/6/5/4，按顺序对应 IN1–IN8 |
 | PVIN 直通、12 V 和继电器 | PA0/PA1 对应 `PWR_OUT1/2`，PA2/PA3 对应 `P12V_OUT1/2`，PC4 对应 `RELAY` |

@@ -32,18 +32,25 @@ int ABoxSerialTransaction_Init(ABoxSerialTransaction *transaction, ABoxUartId ua
     transaction->events = (ABoxUartEvents){transaction, on_rx, 0, on_error, 0};
     return ABoxUart_SetEvents(uart, &transaction->events);
 }
-int ABoxSerialTransaction_Begin(ABoxSerialTransaction *t, const uint8_t *request,
-                                uint16_t size, uint32_t timeout_ms)
+int ABoxSerialTransaction_BeginWithSend(ABoxSerialTransaction *t,
+    const uint8_t *request, uint16_t size, uint32_t timeout_ms, ABoxSerialTransactionSend send)
 {
-    if (!t || !request || !size || !ABoxUart_AbortRx(t->uart) || !ABoxUart_FlushRx(t->uart)) return 0;
+    if (!t || !request || !size || !send ||
+        !ABoxUart_AbortRx(t->uart) || !ABoxUart_FlushRx(t->uart)) return 0;
     __atomic_store_n(&t->head, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&t->tail, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&t->error, 0U, __ATOMIC_RELEASE);
     if (!ABoxUart_StartRx(t->uart, ABOX_UART_RX_IDLE, t->rx, sizeof(t->rx))) return 0;
-    if (ABoxUart_SendBlocking(t->uart, request, size, timeout_ms)) return 1;
+    if (send(t->uart, request, size, timeout_ms)) return 1;
     (void)ABoxUart_AbortRx(t->uart);
     return 0;
 }
+int ABoxSerialTransaction_Begin(ABoxSerialTransaction *t, const uint8_t *request,
+                                uint16_t size, uint32_t timeout_ms)
+{
+    return ABoxSerialTransaction_BeginWithSend(t, request, size, timeout_ms, ABoxUart_SendBlocking);
+}
+
 int ABoxSerialTransaction_Take(ABoxSerialTransaction *t, uint8_t *destination,
                                uint16_t capacity, uint16_t *length)
 {

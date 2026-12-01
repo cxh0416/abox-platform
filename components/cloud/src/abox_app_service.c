@@ -34,6 +34,20 @@ void ABoxAppService_Event(ABoxAppService *service, ABoxAppServiceEvent event)
     if (service && service->port && service->port->event)
         service->port->event(service->port->context, event);
 }
+static void invalidate_modem_session(ABoxAppService *service)
+{
+    ABoxAppService_Event(service, ABOX_APP_NETWORK_CHANGED);
+    ABoxEc800At_AbortAll(service->at, ABOX_EC800_RESULT_ERROR);
+    service->reset_pending = 1U;
+}
+
+void ABoxAppService_StopModemForRestart(ABoxAppService *service)
+{
+    if (!service || !service->at || !service->port) return;
+    EC_Power_ForceOff();
+    invalidate_modem_session(service);
+}
+
 static int recover(ABoxAppService *service, uint32_t now)
 {
     const ABoxAppServicePort *p = service->port;
@@ -42,10 +56,8 @@ static int recover(ABoxAppService *service, uint32_t now)
     if (!ABoxEc800Recovery_Poll(p->recovery, now,
             service->at->quarantined || p->transport_error(p->context), EC_Power_IsOnDone() &&
             !ABoxBootV2App_IsBusy() && !p->maintenance_busy(p->context))) return 0;
-    ABoxAppService_Event(service, ABOX_APP_NETWORK_CHANGED);
-    ABoxEc800At_AbortAll(service->at, ABOX_EC800_RESULT_ERROR);
+    invalidate_modem_session(service);
     EC_Power_StartRestartSequence();
-    service->reset_pending = 1U;
     if (p->restarted) p->restarted(p->context, now);
     return 1;
 }

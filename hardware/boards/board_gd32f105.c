@@ -47,7 +47,12 @@ int ABoxBoardV3_SelectSim(ABoxBoardV3Sim sim)
     __disable_irq();
     int selected = board_ready && !modem_powered &&
         (sim == ABOX_BOARD_V3_SIM_PHYSICAL || sim == ABOX_BOARD_V3_SIM_ESIM);
-    if (selected) gpio_bit_write(GPIOC, GPIO_PIN_5, sim == ABOX_BOARD_V3_SIM_ESIM ? SET : RESET);
+    if (selected) {
+        FlagStatus level = sim == ABOX_BOARD_V3_SIM_ESIM ? SET : RESET;
+        gpio_bit_write(GPIOC, GPIO_PIN_5, level);
+        selected = gpio_output_bit_get(GPIOC, GPIO_PIN_5) == level &&
+                   gpio_input_bit_get(GPIOC, GPIO_PIN_5) == level;
+    }
     __set_PRIMASK(key);
     return selected;
 }
