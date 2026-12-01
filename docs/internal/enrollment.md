@@ -11,6 +11,8 @@ hardwareContract、Boot/App 标识、HTTPS origin、就绪门禁和配置持久�
 操作，只有物理 modem reset 后才能调用 `AfterModemReset` 恢复。产品先确认 modem 上电、CA、
 OTA 互斥和 AT 空闲，再调用 `Post`。HTTP 适配器先查询 PDP context 1，未激活时执行 QIACT，避免空配置启动依赖先建立过 MQTT。响应长度超过调用方缓冲区时拒绝解析。
 
+申请与审批轮询都在 PDP 激活后、配置 SSL context 1 前执行[公共 EC800 证书时钟校准](mqtt_runtime_contract.md#2-唯一-candidate-trial)。模组暂未取得有效日历或 UTC 写入读回失败时，本轮返回状态 0，入网核心保留已有的请求关联并按既有间隔重试。此时尚未发送 HTTP 请求。
+
 入网核心保留 pending requestId/pollToken。202 使用合法 `retryAfterSec`，缺失或无效时
 等待 120 秒。401/403/404/410 清除 request 凭据并等待 120 秒重新申请；409、网络和
 服务端暂时错误保留阶段。试连失败保留 request，下一次优先 poll 重新领取凭据；领取

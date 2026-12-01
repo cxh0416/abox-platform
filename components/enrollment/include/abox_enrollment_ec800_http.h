@@ -2,6 +2,7 @@
 #define ABOX_ENROLLMENT_EC800_HTTP_H
 
 #include "abox_ec800_at.h"
+#include "abox_ec800_cert_clock.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,7 +23,7 @@ typedef enum {
     ABOX_ENROLL_HTTP_SSL_CONTEXT, ABOX_ENROLL_HTTP_REQ_HEADER,
     ABOX_ENROLL_HTTP_RESP_HEADER, ABOX_ENROLL_HTTP_URL,
     ABOX_ENROLL_HTTP_POST, ABOX_ENROLL_HTTP_READ, ABOX_ENROLL_HTTP_STOP,
-    ABOX_ENROLL_HTTP_PDP_QUERY, ABOX_ENROLL_HTTP_PDP_ACTIVATE,
+    ABOX_ENROLL_HTTP_PDP_QUERY, ABOX_ENROLL_HTTP_PDP_ACTIVATE, ABOX_ENROLL_HTTP_CLOCK,
     ABOX_ENROLL_CA_LIST, ABOX_ENROLL_CA_OPEN, ABOX_ENROLL_CA_READ,
     ABOX_ENROLL_CA_CLOSE, ABOX_ENROLL_CA_DELETE, ABOX_ENROLL_CA_UPLOAD
 } ABoxEnrollmentHttpState;
@@ -37,9 +38,10 @@ typedef struct {
     size_t response_capacity, response_length;
     uint32_t expected_length;
     uint16_t status;
-    uint8_t url_sent, body_sent, overflow, cancelling, blocked, pdp_active;
+    uint8_t url_sent : 1, body_sent : 1, overflow : 1, cancelling : 1, blocked : 1, pdp_active : 1;
     ABoxEnrollmentHttpState state;
-    char command[112];
+    /* CA file and HTTP command formatting run outside the clock exchange. */
+    union { char command[112]; ABoxEc800CertClock cert_clock; };
     const uint8_t *ca_pem;
     uint32_t ca_length, ca_offset, ca_handle;
     uint8_t ca_verified, ca_match, ca_handle_valid, ca_uploaded;

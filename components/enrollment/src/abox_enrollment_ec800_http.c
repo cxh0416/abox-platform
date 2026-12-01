@@ -98,12 +98,18 @@ static void stop_http(ABoxEnrollmentEc800Http *h)
     if ((h->state >= ABOX_ENROLL_HTTP_TLS_VERSION &&
          h->state <= ABOX_ENROLL_HTTP_RESP_HEADER) ||
         h->state == ABOX_ENROLL_HTTP_PDP_QUERY ||
-        h->state == ABOX_ENROLL_HTTP_PDP_ACTIVATE) {
+        h->state == ABOX_ENROLL_HTTP_PDP_ACTIVATE || h->state == ABOX_ENROLL_HTTP_CLOCK) {
         finish(h, 1);
         return;
     }
     h->state = ABOX_ENROLL_HTTP_STOP;
     if (!submit(h, "AT+QHTTPSTOP", 10000U)) finish(h, 0);
+}
+
+static void submit_clock(ABoxEnrollmentEc800Http *h)
+{
+    char buffer[ABOX_CERT_CLOCK_COMMAND_SIZE];
+    if (!submit(h, ABoxEc800CertClock_Command(&h->cert_clock, buffer), 5000U)) stop_http(h);
 }
 
 static void command_done(ABoxEc800Result result, void *user)
@@ -115,6 +121,11 @@ static void command_done(ABoxEc800Result result, void *user)
     if (h->state == ABOX_ENROLL_HTTP_STOP) {
         finish(h, result == ABOX_EC800_RESULT_OK);
         return;
+    }
+    if (h->state == ABOX_ENROLL_HTTP_CLOCK && result == ABOX_EC800_RESULT_TIMEOUT) {
+        /* An untagged late OK must not complete another owner's command. */
+        h->blocked = 1U;
+        ABoxEc800At_Quarantine(h->at);
     }
     if (result != ABOX_EC800_RESULT_OK || h->cancelling) {
         stop_http(h);
@@ -129,9 +140,21 @@ static void command_done(ABoxEc800Result result, void *user)
         }
         /* fall through */
     case ABOX_ENROLL_HTTP_PDP_ACTIVATE:
+        h->state = ABOX_ENROLL_HTTP_CLOCK;
+        ABoxEc800CertClock_Start(&h->cert_clock);
+        submit_clock(h);
+        break;
+    case ABOX_ENROLL_HTTP_CLOCK: {
+        ABoxCertClockStep step = ABoxEc800CertClock_Advance(&h->cert_clock);
+        if (step == ABOX_CERT_CLOCK_WAIT_NETWORK || step == ABOX_CERT_CLOCK_ERROR) {
+            stop_http(h); /* No HTTP session yet. Enrollment can retry the same request. */
+            break;
+        }
+        if (step != ABOX_CERT_CLOCK_READY) { submit_clock(h); break; }
         h->state = ABOX_ENROLL_HTTP_TLS_VERSION;
         if (!submit(h, "AT+QSSLCFG=\"sslversion\",1,3", 5000U)) stop_http(h);
         break;
+    }
     case ABOX_ENROLL_HTTP_TLS_VERSION:
         h->state = ABOX_ENROLL_HTTP_TLS_LEVEL;
         if (!submit(h, "AT+QSSLCFG=\"seclevel\",1,1", 5000U)) stop_http(h);
@@ -254,6 +277,10 @@ static void on_event(ABoxEc800Event event, const uint8_t *data,
     if (length >= sizeof(line)) return;
     memcpy(line, data, length);
     line[length] = '\0';
+    if (h->state == ABOX_ENROLL_HTTP_CLOCK && ABoxEc800At_IsActive(h->at, h->owner)) {
+        ABoxEc800CertClock_Observe(&h->cert_clock, line, h->at->port.tick_ms(h->at->port.context));
+        return;
+    }
     if (h->state >= ABOX_ENROLL_CA_LIST) {
         char name[64]; unsigned long n;
         if (h->state == ABOX_ENROLL_CA_LIST &&
