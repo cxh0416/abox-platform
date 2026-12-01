@@ -42,6 +42,9 @@ typedef struct {
     uint8_t mqtt_version, pdp_context_id;
     /* Zero preserves the modem setting; one explicitly requests a clean session. */
     uint8_t clean_session;
+    /* Zero disables certificate cipher retries. Set to the bound SSL context
+     * only when the runtime has prepared that context for CA authentication. */
+    uint8_t ca_retry_context;
 } ABoxMqttEc800Config;
 
 typedef struct {
@@ -80,7 +83,8 @@ typedef struct {
     uint8_t step, subscription_index, command_pending, command_result;
     uint8_t urc_pending, urc_result, publish_active, publish_prompt;
     uint8_t enabled, paused, security_ready, workspace_borrowed;
-    uint8_t close_requested, initialized, registered, attached, pdp_active;
+    uint8_t close_requested, initialized, registered, attached;
+    uint8_t pdp_active : 1, ca_retry_rsa : 1;
     uint8_t close_step;
     ABoxMqttBackoff backoff;
     uint32_t retry_wait_ms;
