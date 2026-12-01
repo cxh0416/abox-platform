@@ -28,6 +28,9 @@ int main(void)
     assert(!ABoxClock_ParseCCLK("+CCLK: \"26/02/29,00:00:00+00\"",0,&utc));
     assert(!ABoxClock_ParseCCLK("+CCLK: \"26/09/30,00:00:00+57\"",0,&utc));
     assert(!ABoxClock_ParseCCLK("+CCLK: \"26/09/30,00:00:00\"",0,&utc));
+    assert(!ABoxClock_ParseCCLK("+CCLK: \"70/01/01,00:00:02+32\"",0,&utc));
+    assert(!ABoxClock_ParseCCLK("+CCLK: \"69/12/31,16:00:02-32\"",1,&utc));
+    assert(ABoxClock_ParseCCLK("+CCLK: \"68/12/31,23:59:59+00\"",0,&utc));
     assert(ABoxClock_Bootstrap(&c,t,100));
     assert(ABoxClock_Snapshot(&c,200).quality == ABOX_CLOCK_BOOTSTRAP);
     s = ABoxClock_Snapshot(&c,200); assert(ABoxClock_ReportedUtcMs(&s) == 0);

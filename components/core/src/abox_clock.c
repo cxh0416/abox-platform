@@ -99,7 +99,9 @@ int ABoxClock_ParseCCLK(const char *line, uint8_t local, uint64_t *utc)
     if (sscanf(p, "%2d/%2d/%2d,%2d:%2d:%2d%c%2d\"%n",
                &yy, &m, &d, &h, &min, &sec, &sign, &tz, &used) != 8 || used != 21 ||
         (sign != '+' && sign != '-') || tz > (sign == '-' ? 48 : 56)) return 0;
-    y = 2000 + yy;
+    /* The EC800 can start at the Unix epoch, or 69/12/31 in a western
+     * timezone. Use the POSIX two-digit year window for modem calendars. */
+    y = (yy >= 69 ? 1900 : 2000) + yy;
     if (y < 2024 || m < 1 || m > 12 || d < 1 || d > days(y,m) ||
         h > 23 || min > 59 || sec > 59) return 0;
     for (i = 1970; i < y; ++i) total += leap(i) ? 366 : 365;
