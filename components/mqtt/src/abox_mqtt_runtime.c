@@ -1,4 +1,5 @@
 #include "abox_mqtt_runtime.h"
+#include "abox_mqtt_device_ca.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -50,7 +51,10 @@ static void gate(ABoxMqttRuntime *r, uint8_t on) {
   r->callbacks.set_paused(r->callbacks.user, on ? 0U : 1U);
 }
 static uint8_t config(ABoxMqttRuntime *r, const ABoxMqttConfig *c) {
-  if (!c || !c->port || c->tls_enabled > 1U ||
+  if (!c || !c->host || !c->port || c->tls_enabled > 1U ||
+      (!strcmp(c->host, ABOX_MQTT_DEVICE_HOST) &&
+       (!r->options.device_ca_enabled || !c->tls_enabled || c->port != ABOX_MQTT_DEVICE_PORT ||
+        c->tls_credentials.mode != ABOX_TLS_AUTH_CA)) ||
       (r->options.require_tls && c->tls_enabled != 1U) ||
       (c->tls_enabled && !ABoxTlsCredentials_Valid(&c->tls_credentials)) ||
       (c->tls_enabled && c->tls_profile_id != r->options.tls_profile_id) ||
@@ -108,6 +112,13 @@ static int start(ABoxMqttRuntime *r, uint32_t now) {
   state(r, ABOX_MQTT_RUNTIME_WAIT_CA, "wait-ca");
   return 1;
 }
+static uint8_t device_broker(const ABoxMqttRuntime *r) {
+  return r->options.device_ca_enabled && !strcmp(r->requested.host, ABOX_MQTT_DEVICE_HOST);
+}
+static uint8_t ca_ready(ABoxMqttRuntime *r) {
+  return device_broker(r) ? r->callbacks.device_ca_ready(r->callbacks.user)
+                          : r->callbacks.ca_ready(r->callbacks.user);
+}
 static void prepare_tls(ABoxMqttRuntime *r, uint32_t now) {
   ABoxTlsProfile p = {0};
   p.credentials = r->requested.tls_credentials;
@@ -120,10 +131,14 @@ static void prepare_tls(ABoxMqttRuntime *r, uint32_t now) {
       strspn(r->requested.host, "0123456789.") != strlen(r->requested.host) ? 1U : 2U;
   }
   if (p.credentials.mode == ABOX_TLS_AUTH_CA) {
-    p.ca_file = r->options.ca_file;
-    p.ca_revision = r->options.ca_revision;
-    p.ca_ciphersuite = r->options.ca_ciphersuite;
-    p.ca_verified = r->callbacks.ca_ready(r->callbacks.user);
+    uint8_t dedicated = device_broker(r);
+    uint8_t public_rsa = r->options.device_ca_enabled && r->requested.port == 19688U &&
+                         !strcmp(r->requested.host, "zxwl.ntiov.com");
+    p.ca_file = dedicated ? ABOX_MQTT_DEVICE_CA_FILE : r->options.ca_file;
+    p.ca_revision = dedicated ? 1U : r->options.ca_revision;
+    p.ca_ciphersuite = (dedicated || public_rsa) ? 0xC02F : r->options.ca_ciphersuite;
+    p.fresh_ca_handshake = dedicated;
+    p.ca_verified = ca_ready(r);
     p.time_valid = r->callbacks.time_valid(r->callbacks.user);
   }
   if (!ABoxEc800Tls_Acquire(&r->tls, r->options.tls_context, r->options.owner, &r->lease) ||
@@ -167,7 +182,7 @@ int ABoxMqttRuntime_Init(ABoxMqttRuntime *r, ABoxEc800At *at,
   ABoxEc800CommandPort q;
   if (!r || !at || !p || !o || !p->set_paused || !p->set_security_ready ||
       !p->apply_config || !p->mqtt_task || !p->mqtt_ready || !p->mqtt_connected || !p->ca_ready ||
-      !p->time_valid || !o->ca_file || o->plain_client == o->tls_client ||
+      (o->device_ca_enabled && !p->device_ca_ready) || !p->time_valid || !o->ca_file || o->plain_client == o->tls_client ||
       o->tls_context >= ABOX_TLS_CONTEXT_CAPACITY || !o->command_timeout_ms ||
       (o->probe_tls_capability &&
        !(o->supported_tls_context_mask & (1U << o->tls_context))) ||
@@ -519,7 +534,7 @@ static void prepare_poll(ABoxMqttRuntime *r, uint32_t now) {
   ABoxAsyncStatus s;
   if (r->state == ABOX_MQTT_RUNTIME_WAIT_CA) {
     if (r->requested.tls_credentials.mode == ABOX_TLS_AUTH_CA &&
-        !r->callbacks.ca_ready(r->callbacks.user))
+        !ca_ready(r))
       return;
     if (r->options.probe_tls_capability && !r->tls_probe_complete) {
       if (r->tls_probe_retried && (uint32_t)(now - r->started) < TLS_PROBE_RETRY_DELAY_MS)

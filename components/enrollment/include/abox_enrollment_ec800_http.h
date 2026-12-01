@@ -38,7 +38,8 @@ typedef struct {
     size_t response_capacity, response_length;
     uint32_t expected_length;
     uint16_t status;
-    uint8_t url_sent : 1, body_sent : 1, overflow : 1, cancelling : 1, blocked : 1, pdp_active : 1;
+    uint8_t url_sent : 1, body_sent : 1, overflow : 1, cancelling : 1, blocked : 1, pdp_active : 1,
+            device_ca_verified : 1;
     ABoxEnrollmentHttpState state;
     /* CA file and HTTP command formatting run outside the clock exchange. */
     union { char command[112]; ABoxEc800CertClock cert_clock; };
