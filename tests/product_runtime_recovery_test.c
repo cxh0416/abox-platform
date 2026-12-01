@@ -18,6 +18,9 @@ uint8_t MQTT_Core_IsReady(void) { return online; }
 uint8_t MQTT_Core_IsConnected(void) { return online; }
 uint8_t OtaService_IsProvisioned(void) { return 1; }
 uint8_t OtaService_IsBusy(void) { return 0; }
+#ifdef PATROL_MQTT_RUNTIME_H
+uint8_t PatrolEnrollment_PrepareMqttCa(void) { return 1; }
+#endif
 uint8_t TimeBase_IsValid(void) { return 1; }
 void TimeBase_UpdateFromCCLK(const char *l) { (void)l; }
 void CloudService_NetworkChanged(void) { }
