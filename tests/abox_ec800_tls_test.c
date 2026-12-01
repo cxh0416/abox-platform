@@ -176,5 +176,17 @@ int main(void)
     for (i = 0; i < 10; ++i) ABoxEc800Tls_Poll(&t, i);
     CHECK(ABoxEc800Tls_Status(&t, l) == ABOX_ASYNC_OK);
     CHECK(!strcmp(m.commands[8], "AT+QSSLCFG=\"ciphersuite\",2,0xC02B"));
+    p = mock_port(&m);
+    CHECK(ABoxEc800Tls_Init(&t, &p, 4));
+    CHECK(ABoxEc800Tls_Acquire(&t, 2, 16, &l));
+    profile.ca_file = "UFS:mqtt_device_ca_v1.pem";
+    profile.ca_ciphersuite = 0xC02F;
+    profile.fresh_ca_handshake = 1U;
+    CHECK(ABoxEc800Tls_Prepare(&t, l, &profile, 0, 100));
+    for (i = 0; i < 11; ++i) ABoxEc800Tls_Poll(&t, i);
+    CHECK(ABoxEc800Tls_Status(&t, l) == ABOX_ASYNC_OK);
+    CHECK(!strcmp(m.commands[7], "AT+QSSLCFG=\"cacert\",2,\"UFS:mqtt_device_ca_v1.pem\""));
+    CHECK(!strcmp(m.commands[8], "AT+QSSLCFG=\"ciphersuite\",2,0xC02F"));
+    CHECK(!strcmp(m.commands[9], "AT+QSSLCFG=\"session_cache\",2,0"));
     return 0;
 }

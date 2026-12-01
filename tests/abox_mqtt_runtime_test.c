@@ -301,15 +301,18 @@ int main(void)
     assert(ABoxMqttRuntime_RecoveryComplete(&runtime));
     assert(ABoxMqttRuntime_Stage(&runtime, &first));
 
-    {
+    const char *ca_hosts[] = {"secure.example", "zxwl.ntiov.com", "mqtt-device.zxwl.ntiov.com"};
+    for (unsigned ci = 0; ci < 3; ++ci) {
         Fixture tls_fixture = {0};
         ABoxEc800At tls_at;
         ABoxMqttRuntime tls_runtime;
-        const ABoxMqttConfig tls_config = {"secure.example", 8883U, "u", "p", 1U, 0U};
+        const ABoxMqttConfig tls_config = {ca_hosts[ci], 19688U, "u", "p", 1U, 0U};
         uint32_t now;
         at_port.context = &tls_fixture;
         port.user = &tls_fixture;
         options.ca_ciphersuite = 0xC02B;
+        options.device_ca_enabled = 1U;
+        port.device_ca_ready = yes;
         assert(ABoxEc800At_Init(&tls_at, &at_port));
         assert(ABoxMqttRuntime_Init(&tls_runtime, &tls_at, &port, &options,
                                     &tls_config, 0U));
@@ -328,7 +331,10 @@ int main(void)
         assert(ABoxMqttRuntime_IsReady(&tls_runtime));
         assert(ABoxMqttRuntime_IsTlsActive(&tls_runtime));
         assert(tls_runtime.lease.generation != 0U);
-        assert(tls_runtime.tls.slots[2].ca_ciphersuite == 0xC02B);
+        assert(tls_runtime.tls.slots[2].ca_ciphersuite == (ci ? 0xC02F : 0xC02B));
+        assert(!strcmp(tls_runtime.tls.slots[2].ca_file,
+                       ci == 2 ? "UFS:mqtt_device_ca_v1.pem" : options.ca_file));
+        assert(tls_runtime.tls.slots[2].fresh_ca_handshake == (ci == 2));
         assert(ABoxMqttRuntime_StopFirst(&tls_runtime, now++) == 0);
         for (; now < 120U && ABoxMqttRuntime_StopFirst(&tls_runtime, now) == 0; ++now) {
             tls_fixture.now = now;
@@ -348,6 +354,8 @@ int main(void)
         assert(!ABoxMqttRuntime_IsTlsActive(&tls_runtime));
         assert(tls_runtime.lease.generation == 0U);
     }
+    options.device_ca_enabled = 0U;
+    port.device_ca_ready = NULL;
     {
         Fixture ps = {0};
         ABoxEc800At ps_at;
