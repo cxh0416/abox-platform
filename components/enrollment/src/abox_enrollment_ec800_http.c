@@ -400,4 +400,5 @@ void ABoxEnrollmentEc800Http_AfterModemReset(ABoxEnrollmentEc800Http *h)
     h->cancelling = 0U;
     h->url = NULL; h->body = NULL; h->response = NULL;
     h->ca_verified = 0; h->ca_handle_valid = 0; h->ca_uploaded = 0;
+    h->device_ca_verified = 0;
 }

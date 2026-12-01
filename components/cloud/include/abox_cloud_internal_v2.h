@@ -62,10 +62,17 @@ int ABoxCloudInternalV2_Open(const char *payload, size_t length,
 typedef struct {
     const char *vid, *host, *username, *password;
     uint16_t port;
-    uint8_t tls_profile_id;
+    uint8_t tls_profile_id, device_ca;
 } ABoxCloudMqttTlsCandidate;
 int ABoxCloudInternalV2_MqttTlsCandidate(const cJSON *params,
                                          ABoxCloudMqttTlsCandidate *out);
+/* Explicit CA migration. Identity is either all present or all NULL. The
+ * product checks supplied values against its active account before staging. */
+int ABoxCloudInternalV2_DeviceCaCandidate(const cJSON *params,
+                                         ABoxCloudMqttTlsCandidate *out);
+/* Fill omitted values from the existing account, or reject a different identity. */
+int ABoxCloudInternalV2_BindDeviceCaIdentity(ABoxCloudMqttTlsCandidate *candidate,
+    const char *vid, const char *username, const char *password);
 /* Parse the internal rotation fields only; transport/trial policy stays with caller. */
 int ABoxCloudInternalV2_PskCredentials(const cJSON *params, ABoxTlsCredentials *output);
 void ABoxCloudInternalV2_Close(ABoxCloudInternalV2Envelope *envelope);

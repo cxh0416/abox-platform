@@ -81,5 +81,23 @@ int main(void)
         assert(!ABoxCloudInternalV2_MqttTlsCandidate(params, &candidate));
         cJSON_Delete(params);
     }
+    {
+        ABoxCloudMqttTlsCandidate candidate;
+        cJSON *params = cJSON_Parse("{\"mqttCaProfile\":\"broker-rsa-v1\",\"host\":\"mqtt-device.zxwl.ntiov.com\","
+            "\"port\":19688,\"tlsEnabled\":true,\"tlsProfileId\":0}");
+        assert(ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate));
+        assert(candidate.device_ca && !candidate.username && !candidate.vid && !candidate.password);
+        assert(ABoxCloudInternalV2_BindDeviceCaIdentity(&candidate, "V-1", "current", "fixture"));
+        assert(!ABoxCloudInternalV2_BindDeviceCaIdentity(&candidate, "V-2", "different", "fixture"));
+        assert(!ABoxCloudInternalV2_MqttTlsCandidate(params, &candidate));
+        cJSON_AddStringToObject(params, "vid", "V-1");
+        assert(!ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate));
+        cJSON_AddStringToObject(params, "username", "current");
+        cJSON_AddStringToObject(params, "password", "fixture");
+        assert(ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate));
+        cJSON_ReplaceItemInObject(params, "host", cJSON_CreateString("zxwl.ntiov.com"));
+        assert(!ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate));
+        cJSON_Delete(params);
+    }
     return 0;
 }

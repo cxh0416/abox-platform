@@ -1,0 +1,22 @@
+/* Public trust anchor for the dedicated MQTT broker. */
+static const uint8_t abox_mqtt_device_ca_pem[] =
+    "-----BEGIN CERTIFICATE-----\n"
+    "MIIDPjCCAiagAwIBAgIUJaMLev039m0ij86XUQSsGmXH/EMwDQYJKoZIhvcNAQEL\n"
+    "BQAwJTEjMCEGA1UEAwwaQUJveCBNUVRUIERldmljZSBSb290IENBIDEwHhcNMjYx\n"
+    "MTMwMDkxNTI0WhcNMzYxMTI4MDkxNTI0WjAlMSMwIQYDVQQDDBpBQm94IE1RVFQg\n"
+    "RGV2aWNlIFJvb3QgQ0EgMTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB\n"
+    "AMK8+bMzTqSodIvmCgviBGXhX0APzkdWsCsglaVwGtF4+ZfgZXy6DM/qSCP6Y6d7\n"
+    "P50rhDgyrCrFE4QVTQ6l7cXgXurjvfOfNZ2RhUKM2v8rvcFMDzgtq1JqAqbnRPkP\n"
+    "YRDMjW9J4dc74xmFpOQK2sFj1M7vcOggbvtZTzyq4iy+cgiP5I764aG5hlsFgYga\n"
+    "bUE3ibowknF4441nhAO8iOrjDqLKgHk09nyQfHpMEWIDiaTGUvZFh1CKsdJHOpgK\n"
+    "XFOQY06J2c5dgG+F6v7awVnUX5+1gUqqiCr0yjsMCiPYCN53CRFQUhUjKHvwLdVq\n"
+    "lfuyjh4PbcLL8t7hSVzD52ECAwEAAaNmMGQwEgYDVR0TAQH/BAgwBgEB/wIBATAO\n"
+    "BgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFBpF5Vb18q8+MJ0oFtmyLhFfveZ1MB8G\n"
+    "A1UdIwQYMBaAFBpF5Vb18q8+MJ0oFtmyLhFfveZ1MA0GCSqGSIb3DQEBCwUAA4IB\n"
+    "AQA6c1Bg/8pAsILHc7p8UCO2HXi/hZX+JrcDTSb+GDI01HeYEPitEQvXJfIUfOut\n"
+    "mjozDcZc9+K93fKID9j00+ey+eSEdKxE5qIoHCz9O/xmZ3i7uU7WHaDq45jkXBuP\n"
+    "90O+p7hjJxjwwXBkodPyG5pxDVraG/du5dlI761mkXUs0/i7M06OFTzSLCV2BDnq\n"
+    "sFH3A+83AtO+jadXU6yXxIIKcVSWmkxZ0usRZW17Du+lY3BCXL4DP1keQfJqJfcc\n"
+    "3FMkJ+HX6qxTarEc+YsLPgQ4t+HVgu7GVxlpu5oqd/96vtIsazXjSFQDabfd+/tL\n"
+    "2CLzBsj95rViJ2CylFSjKmQh\n"
+    "-----END CERTIFICATE-----\n";
