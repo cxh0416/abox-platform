@@ -10,9 +10,21 @@
 
 在线状态以匹配已登记产品的 Manifest 和新的非保留心跳为准；日志、响应、Broker PUBACK 和保留报文不能代替在线心跳。网络变化后沿用公共重连与 Manifest/Heartbeat/State 顺序。授时使用 [内部授时 V2](../protocols/A-BOX内部授时协议-V2.0.md)：TLS 认证成功后，设备以当前连接序号匹配请求和响应；服务器按注册产品及激活设备身份归属处理，授时服务和设备时钟质量分别核验。TLS 连接成功不等于授时成功。
 
+支持设备专用 MQTT 根的固件可在首次入网请求中声明 `mqttCaProfile="broker-rsa-v1"`。
+已批准的响应须绑定原 `requestId`，并在 `mqtt` 对象回显相同配置名、`authMode="ca"`、
+设备域名 `mqtt-device.zxwl.ntiov.com`、端口 `19688` 和本产品的 TLS profile。
+设备在独立 MQTT 上下文核对专用根文件，首次 HTTPS 入网使用既有入网根。
+
 ## MQTT 受控配置
 
 平台通过内部 V2 `internal_config` 的 `set_mqtt` 提交 `vid`、`host`、`port`、`username`、`password`、`tlsEnabled=true` 和整数 `tlsProfileId`。普通 MQTT 参数切换保持 VID；独立的 VID 变更入口先预留新身份并调整逐设备 ACL，再复用同一候选事务，固件通过 `maintenanceProtocols.vidChangeTransaction=1` 声明该能力。TLS CA/PSK 模式和设备已有独立 PSK 凭据保持不变，PSK 轮换使用独立事务。只接受目标 TLS，活动连接也必须为 TLS。产品解析应复用 `ABoxCloudInternalV2_MqttTlsCandidate`，并使用已有 trial、executor 与 ConfigStore；设备在业务忙、OTA 或其它冲突状态时拒绝。
+
+显式迁移专用根时，`get_info` 的 `data.result.mqttCaProfile="broker-rsa-v1"` 声明固件能力。
+平台可在查询参数中带 `view="mqtt"` 读取 MQTT 配置和能力。随后在 `set_mqtt` 参数中携带
+相同的 `mqttCaProfile`、上述专用域名和端口、`tlsEnabled=true` 及产品的整数 `tlsProfileId`。
+`vid`、`username`、`password` 可以一起省略，或全部提供当前设备正在使用的值。候选使用相同
+MQTT 身份并切为 CA 认证。试连与回退遵循本节原有事务。迁移完成需在新连接上收到关联新心跳，
+并通过独立查询读回已保存的主机、端口、TLS 及认证模式。
 
 `get_info` 至少返回 `vid`、`fwVersion`、`otaBusy`、`mqttHost`、`mqttPort`、`mqttTls`、`mqttTlsActive`、`mqttTlsProfileId`、`mqttAuthMode`（`ca` 或 `psk`）、`trustedTime`，及 `maintenanceProtocols.mqttConfigTransaction=1`。`mqttTls` 描述已保存配置；`mqttTlsActive` 描述当前已认证的活动连接，`trustedTime` 表示可信授时，三者不可相互代替。不能返回 MQTT 密码或 PSK 密钥。
 
