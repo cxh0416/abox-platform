@@ -1,8 +1,9 @@
 add_library(abox_ec800 STATIC
     src/abox_ec800_at.c src/abox_ec800_at_legacy.c src/abox_ec800_rx.c
-    src/abox_ec800_iccid.c src/abox_ec800_diagnostics.c)
+    src/abox_ec800_iccid.c src/abox_ec800_diagnostics.c src/abox_ec800_cert_clock.c)
 add_library(abox::ec800 ALIAS abox_ec800)
 target_include_directories(abox_ec800 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(abox_ec800 PRIVATE abox::core)
 foreach(module ec800_ufs ec800_tls ec800_command_port ec800_ufs_at ufs_journal)
     add_library(abox_${module} STATIC src/abox_${module}.c)
     add_library(abox::${module} ALIAS abox_${module})
