@@ -170,6 +170,20 @@ int main(void)
     reply(&e, response, 200, psk_approved, 1, 361006U);
     ABoxEnrollment_TrialResult(&e, 1, 361007U);
     CHECK(e.state == ABOX_ENROLLMENT_COMPLETE && !token[0]);
-    puts("ABox enrollment legacy and PSK request binding, downgrade refusal and trial cleanup passed");
+    CHECK(ABoxEnrollment_Init(&e, &port, &buffers, "https://enroll.example:20444"));
+    e.device_ca = 1U;
+    ABoxEnrollment_Poll(&e, 0U);
+    CHECK(strstr(m.last_body, "\"mqttCaProfile\":\"broker-rsa-v1\"") && !strstr(m.last_body, "mqttAuth"));
+    reply(&e, response, 201, "{\"requestId\":\"ca-1\",\"pollToken\":\"token-ca\",\"retryAfterSec\":1}", 1, 1U);
+    ABoxEnrollment_Poll(&e, 1001U);
+    reply(&e, response, 200, approved, 1, 1002U);
+    CHECK(e.state == ABOX_ENROLLMENT_WAITING && e.have_request);
+    ABoxEnrollment_Poll(&e, 121002U);
+    reply(&e, response, 200, "{\"requestId\":\"ca-1\",\"status\":\"approved\",\"vid\":\"CANON001\","
+          "\"mqtt\":{\"host\":\"mqtt-device.zxwl.ntiov.com\",\"port\":19688,\"username\":\"per_device\","
+          "\"password\":\"fixture_password\",\"tlsEnabled\":true,\"tlsProfileId\":\"1\",\"authMode\":\"ca\","
+          "\"mqttCaProfile\":\"broker-rsa-v1\"}}", 1, 121003U);
+    CHECK(e.state == ABOX_ENROLLMENT_TRIAL && m.last_credential.tls_credentials.mode == ABOX_TLS_AUTH_CA);
+    puts("ABox legacy, PSK and dedicated CA enrollment request binding passed");
     return 0;
 }

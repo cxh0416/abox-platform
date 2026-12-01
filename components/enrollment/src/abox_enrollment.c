@@ -1,4 +1,5 @@
 #include "abox_enrollment.h"
+#include "abox_mqtt_device_ca.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -96,6 +97,7 @@ int ABoxEnrollment_SetExpectedTlsProfile(ABoxEnrollment *e, uint8_t profile_id)
 int ABoxEnrollment_RequirePsk(ABoxEnrollment *e)
 {
     if (!e || !e->origin || e->have_request || e->state != ABOX_ENROLLMENT_WAITING) return 0;
+    e->device_ca = 0U;
     e->require_psk = 1U;
     return 1;
 }
@@ -130,6 +132,7 @@ void ABoxEnrollment_Poll(ABoxEnrollment *e, uint32_t now)
                          "\"hardwareContract\":\"%s\",\"bootVersion\":\"%s\","
                          "\"appVersion\":\"%s\"%s}", id.uid, id.iccid, id.vid,
                          id.hardware_contract, id.boot_version, id.app_version,
+                         e->device_ca ? ",\"mqttCaProfile\":\"" ABOX_MQTT_DEVICE_CA_PROFILE "\"" :
                          e->require_psk ? ",\"mqttAuth\":\"psk\"" : "");
     }
     if (count < 0 || (size_t)count >= e->buffers.body_size) return;
@@ -151,7 +154,7 @@ static uint32_t retry_after(const cJSON *root)
 }
 
 static int credential_parse(ABoxEnrollmentCredential *out, const cJSON *root,
-                            uint8_t expected_tls_profile_id, uint8_t require_psk)
+                            uint8_t expected_tls_profile_id, uint8_t require_psk, uint8_t device_ca)
 {
     char expected_profile[4];
     const cJSON *mqtt = cJSON_GetObjectItemCaseSensitive(root, "mqtt");
@@ -165,7 +168,13 @@ static int credential_parse(ABoxEnrollmentCredential *out, const cJSON *root,
     const cJSON *auth = cJSON_GetObjectItemCaseSensitive(mqtt, "authMode");
     const cJSON *psk = cJSON_GetObjectItemCaseSensitive(mqtt, "psk");
     memset(out, 0, sizeof(*out));
-    if (require_psk || psk || auth) {
+    if (device_ca) {
+        const cJSON *ca = cJSON_GetObjectItemCaseSensitive(mqtt, "mqttCaProfile");
+        if (!cJSON_IsString(ca) || strcmp(ca->valuestring, ABOX_MQTT_DEVICE_CA_PROFILE) ||
+            !cJSON_IsString(auth) || strcmp(auth->valuestring, "ca") || psk ||
+            !cJSON_IsString(host) || strcmp(host->valuestring, ABOX_MQTT_DEVICE_HOST) ||
+            !cJSON_IsNumber(port) || port->valuedouble != ABOX_MQTT_DEVICE_PORT) return 0;
+    } else if (require_psk || psk || auth) {
         const cJSON *identity = cJSON_GetObjectItemCaseSensitive(psk, "identity");
         const cJSON *secret = cJSON_GetObjectItemCaseSensitive(psk, "secret");
         const cJSON *generation = cJSON_GetObjectItemCaseSensitive(psk, "generation");
@@ -254,10 +263,10 @@ void ABoxEnrollment_OnHttp(ABoxEnrollment *e, uint16_t status,
     } else if (e->have_request && status == 200U) {
         const cJSON *binding = cJSON_GetObjectItemCaseSensitive(root, "requestId");
         item = cJSON_GetObjectItemCaseSensitive(root, "status");
-        if ((!e->require_psk || (cJSON_IsString(binding) &&
+        if (((!e->require_psk && !e->device_ca) || (cJSON_IsString(binding) &&
              !strcmp(binding->valuestring, e->buffers.request_id))) &&
             cJSON_IsString(item) && !strcmp(item->valuestring, "approved") &&
-            credential_parse(&e->credential, root, e->expected_tls_profile_id, e->require_psk) &&
+            credential_parse(&e->credential, root, e->expected_tls_profile_id, e->require_psk, e->device_ca) &&
             e->port.start_trial(e->port.user, &e->credential)) {
             e->state = ABOX_ENROLLMENT_TRIAL;
             e->waiting_trial = 1U;

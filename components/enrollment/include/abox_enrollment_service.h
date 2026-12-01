@@ -28,7 +28,10 @@ typedef struct {
     ABoxEnrollment enrollment;
     ABoxEnrollmentEc800Http http;
     ABoxEnrollmentServicePort port;
-    uint8_t initialized;
+    const char *enrollment_ca_file;
+    const uint8_t *enrollment_ca_pem;
+    uint16_t enrollment_ca_length;
+    uint8_t initialized, checking_device_ca;
 } ABoxEnrollmentService;
 
 int ABoxEnrollmentService_Init(ABoxEnrollmentService *service, ABoxEc800At *at,
@@ -42,6 +45,11 @@ void ABoxEnrollmentService_Poll(ABoxEnrollmentService *service);
  * this service unavailable; it never falls back to enrollment without a CA. */
 int ABoxEnrollmentService_RequirePsk(ABoxEnrollmentService *service,
                                     const uint8_t *ca_pem, uint32_t length);
+/* Use the original HTTPS enrollment anchor for enrollment and attest a distinct
+ * UFS file for MQTT. Call PrepareDeviceCa only while product OTA/file IO permits. */
+int ABoxEnrollmentService_UseDeviceCa(ABoxEnrollmentService *service,
+                                     const uint8_t *enrollment_pem, uint32_t length);
+uint8_t ABoxEnrollmentService_PrepareDeviceCa(ABoxEnrollmentService *service);
 ABoxEnrollmentState ABoxEnrollmentService_State(const ABoxEnrollmentService *service);
 void ABoxEnrollmentService_Cancel(ABoxEnrollmentService *service);
 void ABoxEnrollmentService_AfterModemReset(ABoxEnrollmentService *service);
