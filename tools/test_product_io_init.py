@@ -120,6 +120,11 @@ int ABoxEnrollmentService_Init(ABoxEnrollmentService *s,ABoxEc800At *at,ABoxEc80
 int ABoxEnrollmentService_RequirePsk(ABoxEnrollmentService *s,const uint8_t *pem,uint32_t n)
 { assert(s->initialized && pem && n==2); ++ca_calls; s->initialized=ca_status; return ca_status; }
 """
+if patrol:
+    enroll += """
+static const char g_enrollment_ca_file[]="UFS:ota_ca.pem";
+static uint8_t g_mqtt_ca_preparing,g_mqtt_ca_ready;
+"""
 enroll += function(enroll_path.read_text(encoding="utf-8"), enroll_name) + "\n"
 enroll += """
 int main(void)
