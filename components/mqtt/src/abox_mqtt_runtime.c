@@ -1,6 +1,9 @@
 #include "abox_mqtt_runtime.h"
 #include <stdio.h>
 #include <string.h>
+#define CLOCK_RETRY_DELAY_MS 1000U
+#define CLOCK_MAX_INVALID_READS 30U
+
 void ABoxMqttRuntimeOptions_StandardEc800(ABoxMqttRuntimeOptions *o,
                                           uint32_t owner,
                                           uint8_t tls_profile_id) {
@@ -139,6 +142,10 @@ static void event(ABoxEc800Event e, const uint8_t *d, uint16_t n, void *u) {
     ABoxMqttRuntime_OnModemReset(r, 0);
     return;
   }
+  if ((r->state == ABOX_MQTT_RUNTIME_CLOCK_MODE || r->state == ABOX_MQTT_RUNTIME_CLOCK) &&
+      r->waiting && ABoxEc800At_IsActive(r->adapter.at, r->options.owner))
+    ABoxEc800CertClock_Observe(&r->cert_clock, l,
+        r->adapter.at->port.tick_ms(r->adapter.at->port.context));
   if (r->state == ABOX_MQTT_RUNTIME_PROBE_TLS &&
       ABoxEc800At_IsActive(r->adapter.at, r->options.owner) &&
       sscanf(l, "+QSSLCFG: \"sslversion\",(%u-%u)", &low, &high) == 2 &&
@@ -467,6 +474,41 @@ static void connect_poll(ABoxMqttRuntime *r, uint32_t now) {
   }
 }
 
+static void poll_cert_clock(ABoxMqttRuntime *r, uint32_t now) {
+  ABoxEc800CertClock *clock = &r->cert_clock;
+  ABoxEc800At *at = r->adapter.at;
+  uint32_t wire_now = at->port.tick_ms(at->port.context);
+  char buffer[ABOX_CERT_CLOCK_COMMAND_SIZE];
+  if (r->waiting) {
+    ABoxAsyncStatus result = r->command.poll(r->command.context, r->adapter.operation);
+    if (result == ABOX_ASYNC_PENDING) return;
+    r->waiting = 0;
+    if (result != ABOX_ASYNC_OK) { fail(r, "clock-command"); return; }
+    switch (ABoxEc800CertClock_Advance(clock)) {
+    case ABOX_CERT_CLOCK_READY:
+      if (!r->callbacks.time_valid(r->callbacks.user)) { fail(r, "clock"); return; }
+      prepare_tls(r, now);
+      return;
+    case ABOX_CERT_CLOCK_WAIT_NETWORK:
+      if (++clock->invalid_reads >= CLOCK_MAX_INVALID_READS) { fail(r, "clock-unavailable"); return; }
+      clock->sample_ms = wire_now;
+      return;
+    case ABOX_CERT_CLOCK_ERROR:
+      fail(r, "clock-readback");
+      return;
+    default: break;
+    }
+  }
+  if (at->quarantined) { fail(r, "clock-command"); return; }
+  if (clock->step == ABOX_CERT_CLOCK_WAIT_NETWORK &&
+      (uint32_t)(wire_now - clock->sample_ms) < CLOCK_RETRY_DELAY_MS) return;
+  const char *cmd = ABoxEc800CertClock_Command(clock, buffer);
+  if (r->command.submit(r->command.context, cmd, r->options.command_timeout_ms, &r->adapter.operation)) {
+    r->waiting = 1U;
+    if (r->state == ABOX_MQTT_RUNTIME_CLOCK_MODE && clock->step != ABOX_CERT_CLOCK_MODE)
+      state(r, ABOX_MQTT_RUNTIME_CLOCK, "clock");
+  }
+}
 static void prepare_poll(ABoxMqttRuntime *r, uint32_t now) {
   ABoxAsyncStatus s;
   if (r->state == ABOX_MQTT_RUNTIME_WAIT_CA) {
@@ -485,21 +527,12 @@ static void prepare_poll(ABoxMqttRuntime *r, uint32_t now) {
       prepare_tls(r, now);
       return;
     }
-    if (!r->command.submit(r->command.context,
-                           r->options.query_clock_mode ? "AT+CTZU?" : "AT+CCLK?",
-                           r->options.command_timeout_ms, &r->operation))
-      return;
-    state(r, r->options.query_clock_mode ? ABOX_MQTT_RUNTIME_CLOCK_MODE :
-              ABOX_MQTT_RUNTIME_CLOCK, "clock");
-    return;
+    ABoxEc800CertClock_Start(&r->cert_clock);
+    r->waiting = 0U;
+    state(r, ABOX_MQTT_RUNTIME_CLOCK_MODE, "clock-mode");
   }
-  if (r->state == ABOX_MQTT_RUNTIME_CLOCK_MODE) {
-    s = r->command.poll(r->command.context, r->operation);
-    if (s == ABOX_ASYNC_PENDING) return;
-    if (s != ABOX_ASYNC_OK) { fail(r, "clock-mode"); return; }
-    if (!r->command.submit(r->command.context, "AT+CCLK?",
-                           r->options.command_timeout_ms, &r->operation)) return;
-    state(r, ABOX_MQTT_RUNTIME_CLOCK, "clock");
+  if (r->state == ABOX_MQTT_RUNTIME_CLOCK_MODE || r->state == ABOX_MQTT_RUNTIME_CLOCK) {
+    poll_cert_clock(r, now);
     return;
   }
   if (r->state == ABOX_MQTT_RUNTIME_PROBE_TLS) {
@@ -519,17 +552,6 @@ static void prepare_poll(ABoxMqttRuntime *r, uint32_t now) {
     }
     r->tls_probe_complete = 1U;
     state(r, ABOX_MQTT_RUNTIME_WAIT_CA, "wait-ca");
-    return;
-  }
-  if (r->state == ABOX_MQTT_RUNTIME_CLOCK) {
-    s = r->command.poll(r->command.context, r->operation);
-    if (s == ABOX_ASYNC_PENDING)
-      return;
-    if (s != ABOX_ASYNC_OK || !r->callbacks.time_valid(r->callbacks.user)) {
-      fail(r, "clock");
-      return;
-    }
-    prepare_tls(r, now);
     return;
   }
   if (r->state == ABOX_MQTT_RUNTIME_PREPARE) {
