@@ -50,6 +50,124 @@ static uint8_t clock_invalid(void *context) { (void)context; return 0U; }
 static uint8_t yes(void *context) { (void)context; return 1U; }
 static void revoke(void *context) { ++((Fixture *)context)->revokes; }
 
+static const char *normal_reply(const char *command)
+{
+    if (!strcmp(command, "AT+CTZU?\r\n")) return "+CTZU: 1\r\nOK\r\n";
+    if (!strcmp(command, "AT+CCLK?\r\n")) return "+CCLK: \"26/11/30,12:00:00+00\"\r\nOK\r\n";
+    return "OK\r\n";
+}
+
+static void feed_reply(ABoxEc800At *at, const char *reply)
+{ ABoxEc800At_Feed(at, (const uint8_t *)reply, (uint16_t)strlen(reply)); }
+
+static void test_cert_clock(const ABoxMqttRuntimePort *ports, const char *mode,
+                            const char *initial, const char *set_reply, const char *verify,
+                            int cold, int success)
+{
+    Fixture f = {.now = UINT32_MAX - 500U};
+    ABoxMqttRuntime r;
+    ABoxEc800At at;
+    ABoxEc800AtPort at_port = {.context = &f, .tick_ms = tick, .write = write_at};
+    ABoxMqttRuntimePort port = *ports;
+    ABoxMqttRuntimeOptions options;
+    const ABoxMqttConfig cfg = {"secure.example", 8883U, "u", "p", 1U, 0U};
+    port.user = &f;
+    ABoxMqttRuntimeOptions_StandardEc800(&options, 20U, 0U);
+    assert(ABoxEc800At_Init(&at, &at_port));
+    assert(ABoxMqttRuntime_Init(&r, &at, &port, &options, &cfg, f.now));
+    ABoxMqttRuntime_Poll(&r, f.now);
+    ABoxEc800At_Task(&at);
+    assert(!strcmp(f.last_command, "AT+CTZU?\r\n"));
+    feed_reply(&at, mode);
+    if (initial) {
+        ABoxMqttRuntime_Poll(&r, ++f.now);
+        ABoxEc800At_Task(&at);
+        assert(!strcmp(f.last_command, "AT+CCLK?\r\n"));
+        if (cold) {
+            feed_reply(&at, "+CCLK: \"70/01/01,00:00:02+32\"\r\nOK\r\n");
+            ABoxMqttRuntime_Poll(&r, f.now);
+            unsigned writes = f.writes;
+            f.now += 999U;
+            ABoxMqttRuntime_Poll(&r, f.now);
+            ABoxEc800At_Task(&at);
+            assert(f.writes == writes && !r.lease.generation);
+            ABoxMqttRuntime_Poll(&r, ++f.now);
+            ABoxEc800At_Task(&at);
+            assert(f.writes == writes + 1U && !strcmp(f.last_command, "AT+CCLK?\r\n"));
+        }
+        feed_reply(&at, initial);
+    }
+    if (set_reply) {
+        ABoxMqttRuntime_Poll(&r, ++f.now);
+        ABoxEc800At_Task(&at);
+        assert(!strcmp(f.last_command, "AT+CCLK=\"28/02/29,23:59:59+00\"\r\n"));
+        assert(!r.lease.generation && !f.security);
+        feed_reply(&at, set_reply);
+    }
+    if (verify) {
+        ABoxMqttRuntime_Poll(&r, ++f.now);
+        ABoxEc800At_Task(&at);
+        assert(!strcmp(f.last_command, "AT+CCLK?\r\n") && !r.lease.generation);
+        f.now += 1000U;
+        feed_reply(&at, verify);
+    }
+    ABoxMqttRuntime_Poll(&r, ++f.now);
+    assert(r.state == (success ? ABOX_MQTT_RUNTIME_PREPARE : ABOX_MQTT_RUNTIME_FAILED));
+    assert(!!r.lease.generation == success && !f.security);
+}
+
+static void test_clock_recovery(const ABoxMqttRuntimePort *ports)
+{
+    Fixture f = {0};
+    ABoxMqttRuntime r;
+    ABoxEc800At at;
+    ABoxEc800AtPort at_port = {.context = &f, .tick_ms = tick, .write = write_at};
+    ABoxMqttRuntimePort port = *ports;
+    ABoxMqttRuntimeOptions options;
+    const ABoxMqttConfig cfg = {"secure.example", 8883U, "u", "p", 1U, 0U};
+    port.user = &f;
+    ABoxMqttRuntimeOptions_StandardEc800(&options, 20U, 0U);
+    assert(ABoxEc800At_Init(&at, &at_port));
+    assert(ABoxMqttRuntime_Init(&r, &at, &port, &options, &cfg, f.now));
+    ABoxMqttRuntime_Poll(&r, f.now);
+    ABoxEc800At_Task(&at);
+    feed_reply(&at, normal_reply(f.last_command));
+    ABoxMqttRuntime_Poll(&r, ++f.now);
+    for (unsigned reads = 0; reads < 30U; ++reads) {
+        ABoxEc800At_Task(&at);
+        assert(at.active_valid && !strcmp(f.last_command, "AT+CCLK?\r\n"));
+        feed_reply(&at, "OK\r\n");
+        ABoxMqttRuntime_Poll(&r, f.now);
+        assert(!f.security && !r.lease.generation);
+        f.now += 1000U;
+        ABoxMqttRuntime_Poll(&r, f.now);
+    }
+    assert(r.state == ABOX_MQTT_RUNTIME_FAILED && ABoxMqttRuntime_NeedsModemRecovery(&r));
+    ABoxEc800At_OnModemReset(&at);
+    ABoxMqttRuntime_Poll(&r, f.now);
+    /* A broadcast data line before the queued query is active is stale. */
+    feed_reply(&at, "+CTZU: 1\r\n");
+    ABoxEc800At_Task(&at);
+    feed_reply(&at, "OK\r\n");
+    ABoxMqttRuntime_Poll(&r, f.now);
+    assert(r.state == ABOX_MQTT_RUNTIME_FAILED && !r.lease.generation);
+    ABoxEc800At_OnModemReset(&at);
+    ABoxMqttRuntime_Poll(&r, f.now);
+    ABoxEc800At_Task(&at);
+    feed_reply(&at, normal_reply(f.last_command));
+    ABoxMqttRuntime_Poll(&r, ++f.now);
+    ABoxEc800At_Task(&at);
+    feed_reply(&at, "+CCLK: \"26/11/30,12:00:00+32\"\r\nOK\r\n");
+    ABoxMqttRuntime_Poll(&r, ++f.now);
+    ABoxEc800At_Task(&at);
+    assert(strstr(f.last_command, "AT+CCLK="));
+    f.now += options.command_timeout_ms;
+    ABoxEc800At_Task(&at);
+    feed_reply(&at, "OK\r\n");
+    ABoxMqttRuntime_Poll(&r, f.now);
+    assert(at.quarantined && r.state == ABOX_MQTT_RUNTIME_BLOCKED && !r.lease.generation);
+}
+
 int main(void)
 {
     ABoxMqttRuntimeOptions standard;
@@ -82,6 +200,22 @@ int main(void)
     port.apply_config = apply; port.mqtt_task = mqtt_task;
     port.mqtt_ready = ready; port.mqtt_connected = connected;
     port.ca_ready = yes; port.time_valid = yes; port.before_network_change = revoke;
+    {
+        const char *mode1 = "+CTZU: 1\r\nOK\r\n";
+        const char *local_suffix = "+CCLK: \"28/02/29,23:59:59+32\"\r\nOK\r\n";
+        const char *utc = "+CCLK: \"28/03/01,00:00:00+00\"\r\nOK\r\n";
+        test_cert_clock(&port, mode1, local_suffix, "OK\r\n", utc, 1, 1);
+        test_cert_clock(&port, mode1, "+CCLK: \"28/02/29,23:59:59-16\"\r\nOK\r\n", "OK\r\n", utc, 0, 1);
+        test_cert_clock(&port, mode1, utc, NULL, NULL, 0, 1);
+        test_cert_clock(&port, "+CTZU: 3\r\nOK\r\n", local_suffix, NULL, NULL, 0, 1);
+        test_cert_clock(&port, mode1, local_suffix, "ERROR\r\n", NULL, 0, 0);
+        test_cert_clock(&port, mode1, local_suffix, "OK\r\n", local_suffix, 0, 0);
+        test_cert_clock(&port, mode1, local_suffix, "OK\r\n", "OK\r\n", 0, 0);
+        test_cert_clock(&port, mode1, local_suffix, "OK\r\n", "+CCLK: \"28/03/01,08:00:00+00\"\r\nOK\r\n", 0, 0);
+        test_cert_clock(&port, "OK\r\n", NULL, NULL, NULL, 0, 0);
+        test_cert_clock(&port, "+CTZU: 0\r\nOK\r\n", local_suffix, NULL, NULL, 0, 0);
+        test_clock_recovery(&port);
+    }
     options.owner = 20U; options.command_timeout_ms = 5000U;
     options.tls_timeout_ms = 30000U; options.connect_timeout_ms = 60000U;
     options.subscribe_timeout_ms = 60000U; options.ca_file = "UFS:ca.pem";
@@ -188,8 +322,7 @@ int main(void)
             ABoxMqttRuntime_Poll(&tls_runtime, now);
             ABoxEc800At_Task(&tls_at);
             if (tls_at.active_valid) {
-                const uint8_t ok[] = "OK\r\n";
-                ABoxEc800At_Feed(&tls_at, ok, (uint16_t)(sizeof(ok) - 1U));
+                feed_reply(&tls_at, normal_reply(tls_fixture.last_command));
             }
         }
         assert(ABoxMqttRuntime_IsReady(&tls_runtime));
@@ -234,7 +367,8 @@ int main(void)
             ps.now = step;
             ABoxMqttRuntime_Poll(&ps_runtime, step);
             ABoxEc800At_Task(&ps_at);
-            assert(!strstr(ps.last_command, "CCLK") && !strstr(ps.last_command, "cacert"));
+            assert(!strstr(ps.last_command, "CCLK") && !strstr(ps.last_command, "CTZU") &&
+                   !strstr(ps.last_command, "cacert"));
             if (ps_at.active_valid) ABoxEc800At_Feed(&ps_at, (const uint8_t *)"OK\r\n", 4);
         }
         assert(ABoxMqttRuntime_IsTlsActive(&ps_runtime));
@@ -360,7 +494,7 @@ int main(void)
             ABoxMqttRuntime_Poll(&probe_runtime, now);
             ABoxEc800At_Task(&probe_at);
             if (probe_at.active_valid) {
-                const char *reply = "OK\r\n";
+                const char *reply = normal_reply(probed.last_command);
                 if (strstr(probed.last_command, "AT+QSSLCFG=?") && ++attempts == 2U)
                     reply = "+QSSLCFG: \"sslversion\",(0-5),(0-4)\r\nOK\r\n";
                 ABoxEc800At_Feed(&probe_at, (const uint8_t *)reply,
@@ -446,11 +580,15 @@ int main(void)
         assert(ABoxMqttRuntime_Init(&comm_runtime,&comm_at,&port,&options,&secure,0));
         ABoxMqttRuntime_Poll(&comm_runtime,1);
         ABoxEc800At_Task(&comm_at);
-        ABoxEc800At_Feed(&comm_at,(const uint8_t *)"OK\r\n",4);
+        feed_reply(&comm_at, normal_reply(comm.last_command));
         ABoxMqttRuntime_Poll(&comm_runtime,2);
-        ABoxMqttRuntime_Poll(&comm_runtime,3); ABoxEc800At_Task(&comm_at);
+        ABoxEc800At_Task(&comm_at);
+        feed_reply(&comm_at, normal_reply(comm.last_command));
+        ABoxMqttRuntime_Poll(&comm_runtime,3);
+        ABoxMqttRuntime_Poll(&comm_runtime,4); ABoxEc800At_Task(&comm_at);
+        assert(strstr(comm.last_command, "AT+QSSLCFG="));
         ABoxEc800At_Feed(&comm_at,(const uint8_t *)"ERROR\r\n",7);
-        ABoxMqttRuntime_Poll(&comm_runtime,4);
+        ABoxMqttRuntime_Poll(&comm_runtime,5);
         assert(comm_runtime.state==ABOX_MQTT_RUNTIME_FAILED && comm_runtime.lease.generation);
         assert(ABoxMqttRuntime_StopFirst(&comm_runtime,4)==-1);
         assert(comm_runtime.blocked && !comm_runtime.safety_locked);

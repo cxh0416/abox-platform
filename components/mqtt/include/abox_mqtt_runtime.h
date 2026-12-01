@@ -1,6 +1,7 @@
 #ifndef ABOX_MQTT_RUNTIME_H
 #define ABOX_MQTT_RUNTIME_H
 #include "abox_ec800_at.h"
+#include "abox_ec800_cert_clock.h"
 #include "abox_ec800_diagnostics.h"
 #include "abox_ec800_command_port.h"
 #include "abox_ec800_tls.h"
@@ -92,7 +93,7 @@ typedef struct {
   /* Opt in when modem TLS context capability must be observed at runtime.
    * The configured mask then limits acceptable observed contexts. */
   uint8_t probe_tls_capability;
-  uint8_t query_clock_mode;
+  uint8_t query_clock_mode; /* Optional online bootstrap. Certificate TLS always queries CTZU. */
   uint8_t require_tls;
   /* NULL retains legacy behavior; otherwise PSK waits for this modem identity. */
   const ABoxEc800Diagnostics *firmware_diagnostics;
@@ -113,11 +114,18 @@ typedef struct {
   ABoxEc800Tls tls;
   ABoxMqttTls mqtt_tls;
   ABoxTlsLease lease;
-  uint64_t operation;
+  /* Certificate clock commands use the dedicated adapter's current operation.
+   * The later transport waits reuse this storage on RAM-constrained F105s. */
+  union {
+    struct { uint64_t operation; uint32_t started; };
+    ABoxEc800CertClock cert_clock;
+  };
   ABoxMqttRuntimeState state;
-  uint32_t started;
-  uint8_t waiting, disconnect_step, active_tls, initialized, candidate_staged, recovering;
-  uint8_t blocked, tls_probe_result, tls_probe_complete, safety_locked, tls_probe_retried;
+  uint8_t waiting, disconnect_step;
+  /* Pack boolean latches to preserve the F105 runtime's static RAM budget. */
+  uint8_t active_tls : 1, initialized : 1, candidate_staged : 1, recovering : 1;
+  uint8_t blocked : 1, tls_probe_complete : 1, safety_locked : 1, tls_probe_retried : 1;
+  uint8_t tls_probe_result : 2;
   ABoxMqttConfig requested, active;
   char host[64], username[32], password[64];
   char active_host[64], active_username[32], active_password[64];
