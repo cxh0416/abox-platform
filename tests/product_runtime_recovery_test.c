@@ -54,6 +54,8 @@ static void reach_ready(ABoxEc800At* at)
         if (at->active_valid) {
             const char* reply=strstr(at->active.command,"QSSLCFG=?") ?
                 "+QSSLCFG: \"sslversion\",(0-3)\r\nOK\r\n" :
+                strstr(at->active.command,"AT+CTZU?") ? "+CTZU: 1\r\nOK\r\n" :
+                strstr(at->active.command,"AT+CCLK?") ? "+CCLK: \"26/12/01,09:00:00+00\"\r\nOK\r\n" :
                 strstr(at->active.command,"QGMR") ? "EC800ECNLCR01A10M04\r\nOK\r\n" : "OK\r\n";
             ABoxEc800At_Feed(at,(const uint8_t*)reply,(uint16_t)strlen(reply));
         }
