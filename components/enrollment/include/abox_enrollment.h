@@ -54,7 +54,7 @@ typedef struct {
     uint32_t retry_started, retry_delay;
     uint8_t expected_tls_profile_id;
     uint8_t have_request, waiting_trial, due, cancelled;
-    uint8_t require_psk;
+    uint8_t require_psk, device_ca;
     ABoxEnrollmentState state;
 } ABoxEnrollment;
 

@@ -46,12 +46,14 @@ int ABoxEc800Tls_Prepare(ABoxEc800Tls *t, ABoxTlsLease l,
         (p->credentials.mode == ABOX_TLS_AUTH_CA &&
          (!p->ca_verified || !p->time_valid || !p->ca_revision ||
           !ABoxEc800Ufs_PathValid(p->ca_file) ||
-          (p->ca_ciphersuite && p->ca_ciphersuite != 0x009C && p->ca_ciphersuite != 0xC02B))) || !timeout || timeout > INT32_MAX ||
+          (p->ca_ciphersuite && p->ca_ciphersuite != 0x009C && p->ca_ciphersuite != 0xC02B &&
+           p->ca_ciphersuite != 0xC02F))) || !timeout || timeout > INT32_MAX ||
         s->status != ABOX_ASYNC_IDLE || s->pins) return 0;
     s->auth_mode = p->credentials.mode;
     s->ca_ciphersuite = p->ca_ciphersuite ? p->ca_ciphersuite : 0x009C;
     s->psk_a10 = p->psk_a10;
     s->psk_sni = p->psk_sni;
+    s->fresh_ca_handshake = !!p->fresh_ca_handshake;
     if (s->auth_mode == ABOX_TLS_AUTH_PSK) {
         memcpy(s->psk.identity, p->credentials.identity, sizeof(s->psk.identity));
         memcpy(s->psk.secret, p->credentials.secret, sizeof(s->psk.secret));
@@ -82,7 +84,7 @@ void ABoxEc800Tls_Poll(ABoxEc800Tls *t, uint32_t now)
             if (result == ABOX_ASYNC_PENDING) continue;
             if (result != ABOX_ASYNC_OK) { stop(t, s, ABOX_ASYNC_ERROR); continue; }
             s->waiting = 0;
-            if (++s->step == (s->auth_mode == ABOX_TLS_AUTH_PSK ? (s->psk_sni ? 6 : 5) : 9)) {
+            if (++s->step == (s->auth_mode == ABOX_TLS_AUTH_PSK ? (s->psk_sni ? 6 : 5) : (s->fresh_ca_handshake ? 10 : 9))) {
                 if (s->auth_mode == ABOX_TLS_AUTH_PSK)
                     memset(s->psk.secret, 0, sizeof(s->psk.secret));
                 s->status = ABOX_ASYNC_OK; continue;
@@ -132,7 +134,8 @@ void ABoxEc800Tls_Poll(ABoxEc800Tls *t, uint32_t now)
         /* EC800 rejects an empty PSK. Select a certificate-only suite instead
          * of enabling all suites with a retained PSK in a reused context.
          * RSA remains the default; product MQTT may select an ECDSA suite. */
-        default: snprintf(command, sizeof(command), "AT+QSSLCFG=\"ciphersuite\",%u,0x%04X", id, s->ca_ciphersuite); break;
+        case 8: snprintf(command, sizeof(command), "AT+QSSLCFG=\"ciphersuite\",%u,0x%04X", id, s->ca_ciphersuite); break;
+        default: snprintf(command, sizeof(command), "AT+QSSLCFG=\"session_cache\",%u,0", id); break;
         }
         }
         /* Rejected enqueue is retried until the overall deadline. */
