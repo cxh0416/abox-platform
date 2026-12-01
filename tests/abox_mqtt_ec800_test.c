@@ -82,9 +82,8 @@ static void answer(Fixture *f, const char *expected, const char *response)
     ++f->now;
     cycle(f);
 }
-static void connect_session(Fixture *f)
+static void configure_session(Fixture *f)
 {
-    char sub_response[48];
     answer(f, "ATE0", "OK\r\n");
     answer(f, "AT+QMTCFG", "OK\r\n");
     answer(f, "AT+QMTCFG=\"version\",0,4", "OK\r\n");
@@ -95,6 +94,11 @@ static void connect_session(Fixture *f)
     answer(f, "AT+CEREG?", "+CEREG: 0,1\r\nOK\r\n");
     answer(f, "AT+CGATT?", "+CGATT: 1\r\nOK\r\n");
     answer(f, "AT+QIACT?", "+QIACT: 1,1,1\r\nOK\r\n");
+}
+
+static void finish_connection(Fixture *f)
+{
+    char sub_response[48];
     answer(f, "AT+QMTOPEN", "OK\r\n+QMTOPEN: 0,0\r\n");
     answer(f, "AT+QMTCONN", "OK\r\n+QMTCONN: 0,0,0\r\n");
     cycle(f);
@@ -107,6 +111,66 @@ static void connect_session(Fixture *f)
     cycle(f);
     cycle(f);
     assert(ABoxMqttEc800_IsReady(&f->mqtt));
+}
+
+static void connect_session(Fixture *f)
+{
+    configure_session(f);
+    finish_connection(f);
+}
+
+static void test_ca_cipher_reconnect(ABoxMqttEc800Config config,
+                                      const ABoxMqttEc800Buffers *buffers)
+{
+    Fixture f = {0};
+    const ABoxEc800AtPort port = {.context = &f, .tick_ms = tick, .write = write_bytes};
+    const ABoxMqttEc800Callbacks callbacks = {.user = &f, .message = incoming};
+    config.client_index = 0U;
+    config.ca_retry_context = 2U;
+    assert(ABoxEc800At_Init(&f.at, &port));
+    assert(ABoxMqttEc800_Init(&f.mqtt, &f.at, &config, buffers, &callbacks, f.now));
+    ABoxMqttEc800_SetSecurityReady(&f.mqtt, 1U);
+    assert(ABoxMqttEc800_Start(&f.mqtt, f.now));
+    configure_session(&f);
+    answer(&f, "AT+QSSLCFG=\"ciphersuite\",2,0xC02B", "OK\r\n");
+    finish_connection(&f);
+
+    /* A previously connected device must switch suites when the broker
+     * rotates to RSA. Keep the same TLS context, CA and MQTT credentials. */
+    feed(&f, "+QMTSTAT: 0,1\r\n");
+    cycle(&f);
+    answer(&f, "AT+QMTDISC", "+QMTDISC: 0,0\r\n");
+    answer(&f, "AT+QMTCLOSE", "+QMTCLOSE: 0,0\r\n");
+    f.now += 1601U;
+    cycle(&f);
+    configure_session(&f);
+    answer(&f, "AT+QSSLCFG=\"ciphersuite\",2,0xC02B", "OK\r\n");
+    answer(&f, "AT+QMTOPEN", "OK\r\n+QMTOPEN: 3,-1\r\n");
+    assert(f.mqtt.state == ABOX_MQTT_EC800_OPENING && !f.mqtt.ca_retry_rsa);
+    feed(&f, "+QMTOPEN: 0,-1\r\n");
+    cycle(&f);
+    assert(f.mqtt.state == ABOX_MQTT_EC800_RETRY_WAIT && !f.at.quarantined);
+    f.now += 1601U;
+    cycle(&f);
+    configure_session(&f);
+    answer(&f, "AT+QSSLCFG=\"ciphersuite\",2,0xC02F", "OK\r\n");
+    finish_connection(&f);
+
+    /* Rollback to an ECDSA broker must also work from a live RSA session. */
+    feed(&f, "+QMTSTAT: 0,1\r\n");
+    cycle(&f);
+    answer(&f, "AT+QMTDISC", "+QMTDISC: 0,0\r\n");
+    answer(&f, "AT+QMTCLOSE", "+QMTCLOSE: 0,0\r\n");
+    f.now += 1601U;
+    cycle(&f);
+    configure_session(&f);
+    answer(&f, "AT+QSSLCFG=\"ciphersuite\",2,0xC02F", "OK\r\n");
+    answer(&f, "AT+QMTOPEN", "OK\r\n+QMTOPEN: 0,-1\r\n");
+    f.now += 1601U;
+    cycle(&f);
+    configure_session(&f);
+    answer(&f, "AT+QSSLCFG=\"ciphersuite\",2,0xC02B", "OK\r\n");
+    finish_connection(&f);
 }
 
 static void test_queue_retry(const ABoxMqttEc800Config *config,
@@ -460,6 +524,7 @@ int main(void)
     ABoxMqttEc800_SetSecurityReady(&f.mqtt,1);
     assert(ABoxMqttEc800_Start(&f.mqtt,0));
     connect_session(&f);
+    test_ca_cipher_reconnect(config, &buffers);
     puts("abox_mqtt_ec800_test passed");
     return 0;
 }

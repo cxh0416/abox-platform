@@ -1,4 +1,5 @@
 #include "abox_mqtt_ec800.h"
+#include "abox_ec800_tls.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -8,7 +9,7 @@ enum { CMD_NONE, CMD_OK, CMD_FAILED };
 enum { URC_NONE, URC_OK, URC_FAILED };
 enum { URC_DRAIN_MS = 1500U };
 enum { CFG_ECHO, CFG_RECV, CFG_VERSION, CFG_PDPCID, CFG_SESSION, CFG_REG, CFG_ATTACH_QUERY, CFG_ATTACH,
-       CFG_PDP_QUERY, CFG_APN, CFG_PDP_ACTIVATE, CFG_PDP_VERIFY, CFG_DONE };
+       CFG_PDP_QUERY, CFG_APN, CFG_PDP_ACTIVATE, CFG_PDP_VERIFY, CFG_CA_CIPHER };
 
 static void change(ABoxMqttEc800 *m, ABoxMqttEc800State state, uint32_t now)
 {
@@ -261,6 +262,7 @@ static int valid_config(const ABoxMqttEc800Config *c, uint8_t endpoint)
         !c->publish_timeout_ms || !c->retry_delay_ms ||
         c->subscription_count > 8U || c->legacy_json > 1U ||
         c->mqtt_version > 4U || c->pdp_context_id > 16U || c->clean_session > 1U ||
+        c->ca_retry_context >= ABOX_TLS_CONTEXT_CAPACITY ||
         (c->subscription_count && !c->subscriptions) ||
         (c->apn && !valid_text(c->apn, 64U)) ||
         (c->username && *c->username && !valid_text(c->username, 32U)) ||
@@ -312,6 +314,7 @@ int ABoxMqttEc800_Configure(ABoxMqttEc800 *m,
         ABoxEc800At_HasPending(m->at, ABOX_EC800_OWNER_MQTT))
         return 0;
     m->config = *config;
+    m->ca_retry_rsa = 0U;
     m->rx.legacy_json = config->legacy_json;
     ABoxMqttEc800Rx_Reset(&m->rx);
     return 1;
@@ -373,13 +376,25 @@ static void configure(ABoxMqttEc800 *m, uint32_t now)
                      m->config.apn ? m->config.apn : "CMNET"); break;
         case CFG_PDP_ACTIVATE: strcpy(command, "AT+QIACT=1"); break;
         case CFG_PDP_VERIFY: strcpy(command, "AT+QIACT?"); m->pdp_active = 0U; break;
-        default: change(m, ABOX_MQTT_EC800_OPENING, now); return;
+        case CFG_CA_CIPHER:
+            snprintf(command, sizeof(command), "AT+QSSLCFG=\"ciphersuite\",%u,0x%04X",
+                     m->config.ca_retry_context, m->ca_retry_rsa ? 0xC02FU : 0xC02BU);
+            break;
+        default: fail_closed(m, now); return;
         }
         /* Rejected admission keeps this step and its bounded queue deadline. */
         if (!submit(m, command, m->config.command_timeout_ms)) return;
         return;
     }
-    if (m->command_result == CMD_FAILED) { fail_closed(m, now); return; }
+    if (m->command_result == CMD_FAILED) {
+        if (m->step == CFG_CA_CIPHER && !m->at->quarantined) {
+            /* No QMTOPEN has been sent. Give the other certificate suite a
+             * chance if the modem rejected this setting. */
+            m->ca_retry_rsa ^= 1U;
+            change(m, ABOX_MQTT_EC800_RETRY_WAIT, now);
+        } else fail_closed(m, now);
+        return;
+    }
     if (m->command_result != CMD_OK) return;
     m->command_result = CMD_NONE;
     m->entered_ms = now;
@@ -392,11 +407,16 @@ static void configure(ABoxMqttEc800 *m, uint32_t now)
         m->step = CFG_PDP_QUERY; return;
     case CFG_ATTACH: m->step = CFG_PDP_QUERY; return;
     case CFG_PDP_QUERY:
-        if (m->pdp_active) { change(m, ABOX_MQTT_EC800_OPENING, now); return; }
-        m->step = CFG_APN; return;
+        if (!m->pdp_active) { m->step = CFG_APN; return; }
+        /* fall through */
     case CFG_PDP_VERIFY:
         if (!m->pdp_active) { fail_closed(m, now); return; }
-        change(m, ABOX_MQTT_EC800_OPENING, now); return;
+        if (m->config.ca_retry_context) m->step = CFG_CA_CIPHER;
+        else change(m, ABOX_MQTT_EC800_OPENING, now);
+        return;
+    case CFG_CA_CIPHER:
+        change(m, ABOX_MQTT_EC800_OPENING, now);
+        return;
     default: break;
     }
     ++m->step;
@@ -417,6 +437,8 @@ static void opening(ABoxMqttEc800 *m, uint32_t now)
         m->command_result == CMD_OK && !m->command_pending) {
         /* QMTOPEN:-1 proves no socket was opened. Disconnect/close on this
          * client return ERROR and must not quarantine an in-sync AT port. */
+        if (m->config.ca_retry_context && m->enabled && !m->paused)
+            m->ca_retry_rsa ^= 1U;
         change(m, ABOX_MQTT_EC800_RETRY_WAIT, now);
         return;
     }
