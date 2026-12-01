@@ -1,4 +1,6 @@
 #include "abox_enrollment_service.h"
+#include "abox_mqtt_device_ca.h"
+#include "abox_mqtt_device_ca_pem.h"
 #include <string.h>
 
 int ABoxEnrollmentService_RequirePsk(ABoxEnrollmentService *s,
@@ -10,6 +12,54 @@ int ABoxEnrollmentService_RequirePsk(ABoxEnrollmentService *s,
     (void)ABoxEc800At_Register(s->http.at, s->http.owner, NULL, NULL);
     s->http.at = NULL;
     s->initialized = 0U;
+    return 0;
+}
+
+int ABoxEnrollmentService_UseDeviceCa(ABoxEnrollmentService *s, const uint8_t *pem, uint32_t length)
+{
+    if (!s || !s->initialized || s->enrollment.have_request ||
+        s->enrollment.state != ABOX_ENROLLMENT_WAITING ||
+        !strcmp(s->http.ca_file, ABOX_MQTT_DEVICE_CA_FILE) ||
+        !ABoxEnrollmentEc800Http_SetCaPem(&s->http, pem, length)) return 0;
+    s->enrollment_ca_file = s->http.ca_file;
+    s->enrollment_ca_pem = pem;
+    s->enrollment_ca_length = (uint16_t)length;
+    s->enrollment.require_psk = 0U;
+    s->enrollment.device_ca = 1U;
+    return 1;
+}
+
+static uint8_t finish_device_ca(ABoxEnrollmentService *s)
+{
+    if (!s->http.ca_verified || s->http.state != ABOX_ENROLL_HTTP_IDLE) return 0;
+    s->http.ca_file = s->enrollment_ca_file;
+    if (!ABoxEnrollmentEc800Http_SetCaPem(&s->http, s->enrollment_ca_pem,
+                                          s->enrollment_ca_length)) {
+        s->http.blocked = 1U;
+        return 0;
+    }
+    s->checking_device_ca = 0U;
+    s->http.device_ca_verified = 1U;
+    return 1;
+}
+
+uint8_t ABoxEnrollmentService_PrepareDeviceCa(ABoxEnrollmentService *s)
+{
+    if (!s || !s->initialized || !s->enrollment_ca_file || s->http.blocked) return 0;
+    if (s->http.device_ca_verified) return 1;
+    if (!s->checking_device_ca) {
+        if (s->http.state != ABOX_ENROLL_HTTP_IDLE || ABoxEc800At_IsBusy(s->http.at) ||
+            s->http.ca_file != s->enrollment_ca_file) return 0;
+        s->http.ca_file = ABOX_MQTT_DEVICE_CA_FILE;
+        if (!ABoxEnrollmentEc800Http_SetCaPem(&s->http, abox_mqtt_device_ca_pem,
+                                              sizeof(abox_mqtt_device_ca_pem) - 1U)) {
+            s->http.ca_file = s->enrollment_ca_file;
+            return 0;
+        }
+        s->checking_device_ca = 1U;
+    }
+    if (finish_device_ca(s)) return 1;
+    ABoxEnrollmentEc800Http_PrepareCa(&s->http);
     return 0;
 }
 
@@ -89,6 +139,14 @@ void ABoxEnrollmentService_Poll(ABoxEnrollmentService *s)
         if (!s->http.at->quarantined) ABoxEc800At_Quarantine(s->http.at);
         return;
     }
+    /* Never POST using an MQTT anchor, including on a failed trial or reset. */
+    if (s->checking_device_ca) {
+        if (!finish_device_ca(s)) {
+            if (s->http.state == ABOX_ENROLL_HTTP_IDLE && s->port.network_ready(s->port.user))
+                ABoxEnrollmentEc800Http_PrepareCa(&s->http);
+            return;
+        }
+    }
     if (ABoxEnrollment_State(&s->enrollment) == ABOX_ENROLLMENT_TRIAL) {
         result = s->port.trial_result(s->port.user);
         if (result >= 0)
@@ -114,6 +172,12 @@ void ABoxEnrollmentService_AfterModemReset(ABoxEnrollmentService *s)
 {
     if (!s || !s->initialized) return;
     ABoxEnrollmentEc800Http_AfterModemReset(&s->http);
+    if (s->checking_device_ca) {
+        s->checking_device_ca = 0U;
+        s->http.ca_file = s->enrollment_ca_file;
+        if (!ABoxEnrollmentEc800Http_SetCaPem(&s->http, s->enrollment_ca_pem, s->enrollment_ca_length))
+            s->http.blocked = 1U;
+    }
     /* Covers an HTTP state whose AT operation had already disappeared. This
      * is inert after http_done and preserves the existing request binding. */
     ABoxEnrollment_OnHttp(&s->enrollment, 0U, 0U, 1,

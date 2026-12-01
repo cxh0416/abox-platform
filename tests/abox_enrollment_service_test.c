@@ -161,5 +161,31 @@ int main(void)
         assert(ABoxEnrollmentMigration_Poll(&m, &service, pending, sizeof(pending), 0, 600031U) == 2);
         assert(!m.active);
     }
+    {
+        static const uint8_t enrollment_ca[] = "enrollment CA fixture";
+        const char *path = "UFS:enrollment_ca_v1.pem";
+        needs = 0;
+        assert(ABoxEc800At_Init(&at, &at_port));
+        assert(ABoxEnrollmentService_Init(&service, &at, 19U, path,
+            "https://enroll.example", &buffers, 0U, &port));
+        assert(ABoxEnrollmentService_UseDeviceCa(&service, enrollment_ca, sizeof(enrollment_ca)-1U));
+        assert(service.enrollment.device_ca && !service.http.device_ca_verified);
+        assert(!ABoxEnrollmentService_PrepareDeviceCa(&service));
+        assert(!strcmp(service.http.ca_file, "UFS:mqtt_device_ca_v1.pem"));
+        ABoxEnrollmentService_Poll(&service);
+        assert(service.checking_device_ca && !service.http.device_ca_verified);
+        /* Reset while waiting for the first UFS response, then resume. */
+        ABoxEc800At_Reset(&at);
+        ABoxEnrollmentService_AfterModemReset(&service);
+        assert(!service.checking_device_ca && !service.http.device_ca_verified && service.http.ca_file == path);
+        assert(!ABoxEnrollmentService_PrepareDeviceCa(&service));
+        /* The UFS transport's read/compare/close sequence has its own wire tests. */
+        service.http.state = ABOX_ENROLL_HTTP_IDLE;
+        service.http.ca_verified = 1;
+        assert(ABoxEnrollmentService_PrepareDeviceCa(&service));
+        assert(service.http.ca_file == path && service.http.ca_pem == enrollment_ca && !service.http.ca_verified);
+        ABoxEc800At_OnModemReset(&at);
+        assert(!service.http.device_ca_verified);
+    }
     return 0;
 }
