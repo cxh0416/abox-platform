@@ -4,6 +4,14 @@
 
 适用于声明公共 MQTT V4 的 A-Box 产品。产品登记固定身份、业务 Profile、硬件合同与 TLS profile；平台根据注册身份执行公共入网、在线、授时和运维，不按客户名称派生产品标识。产品业务动作与硬件安全由产品实现。
 
+## 正式 OTA 的台架验收
+
+所有 MQTT V4 产品在向在役设备下发新镜像前，用独立测试身份在匹配的测试板上走一遍真实平台 OTA。台架起点要匹配产品分支、板型和 MCU、实际 Boot、旧 App、模组及现场已保存的 MQTT 接入方式。升级保留测试板的配置。镜像使用准备正式下发的同一不可变 revision。
+
+验收记录包含产品和分支、台架 VID、硬件和 Boot、起始 App 和接入方式、目标 App、镜像 SHA-256、OTA 任务号、新心跳时间、独立 `get_info` 请求号及读回结果。Boot V2 读回目标版本和 `CONFIRMED`。支持其他 Boot 的产品按其协议读回对应的安装确认及目标版本。涉及 MQTT 启动或接入变更时，再让主板与模组一起断电，复查新心跳、查询回包和持久接入配置。涉及接入迁移时还要验证试连失败后原配置重新上线。
+
+同一候选包和相同现场起点可复用通过记录。SHA-256、产品分支、板型、Boot、旧 App 或接入方式发生变化时，重新验证受影响路径。每次正式下发前由执行者核对记录，缺少通过记录的车辆保持待下发。实际到车后逐台确认，再处理下一台。
+
 ## 入网、在线和授时
 
 首次入网使用已认证 HTTPS，设备声明固定硬件合同；平台按注册信息核对身份，发放每设备 MQTT 凭据和 TLS 目标。TLS 的 CA 或 PSK、对应证书或密钥注入、模组支持、时间和服务端监听器必须与设备实际能力一致。设备不得将明文候选作为成功入网或连接降级路径。产品运行层统一使用 `ABoxMqttRuntimeOptions_V4Ec800`；启动配置、试连和恢复均拒绝明文。已保存的非 TLS 参数不构成有效入网凭据，进入 HTTPS 重新入网流程。仅在完成连接、订阅、独立心跳证明、持久化与读回之后确认首次入网。入网进行中的唯一 AT owner 和公共恢复由 `ABoxAppService`、`ABoxEnrollmentService` 与既有 MQTT runtime 管理。
@@ -21,7 +29,8 @@
 
 显式迁移专用根时，`get_info` 的 `data.result.mqttCaProfile="broker-rsa-v1"` 声明固件能力。
 平台可在查询参数中带 `view="mqtt"` 读取 MQTT 配置和能力。随后在 `set_mqtt` 参数中携带
-相同的 `mqttCaProfile`、上述专用域名和端口、`tlsEnabled=true` 及产品的整数 `tlsProfileId`。
+相同的 `mqttCaProfile`、专用域名和端口、`tlsEnabled=true` 及产品的整数 `tlsProfileId`。
+当 `data.result.mqttDeviceCaHost` 回报 `"abox-mqtt.zxwl.ntiov.com"` 时，平台可显式选择新域名。已保存的 `mqtt-device.zxwl.ntiov.com` 仍可在过渡固件上启动和作为试连失败后的恢复端点。当前目标以独立查询的 `mqttHost` 为准。
 `vid`、`username`、`password` 可以一起省略，或全部提供当前设备正在使用的值。候选使用相同
 MQTT 身份并切为 CA 认证。试连与回退遵循本节原有事务。迁移完成需在新连接上收到关联新心跳，
 并通过独立查询读回已保存的主机、端口、TLS 及认证模式。

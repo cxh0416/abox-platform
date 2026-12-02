@@ -172,7 +172,7 @@ static int credential_parse(ABoxEnrollmentCredential *out, const cJSON *root,
         const cJSON *ca = cJSON_GetObjectItemCaseSensitive(mqtt, "mqttCaProfile");
         if (!cJSON_IsString(ca) || strcmp(ca->valuestring, ABOX_MQTT_DEVICE_CA_PROFILE) ||
             !cJSON_IsString(auth) || strcmp(auth->valuestring, "ca") || psk ||
-            !cJSON_IsString(host) || strcmp(host->valuestring, ABOX_MQTT_DEVICE_HOST) ||
+            !cJSON_IsString(host) || !ABoxMqttDeviceCa_IsHost(host->valuestring) ||
             !cJSON_IsNumber(port) || port->valuedouble != ABOX_MQTT_DEVICE_PORT) return 0;
     } else if (require_psk || psk || auth) {
         const cJSON *identity = cJSON_GetObjectItemCaseSensitive(psk, "identity");
