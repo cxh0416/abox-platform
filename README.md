@@ -62,7 +62,7 @@ V4 App 公共组件提供请求准入、参数级操作分类、持久幂等、E
 
 新操作表、C 描述符和 JSON Registry 可通过统一[主机校验入口](docs/internal/mqtt_v4_registry_validation.md)核对完整合同；旧 Schema 1 描述符继续兼容，并明确标注有限校验范围。
 
-当前 `Top_Flying_Wing`、`LockCtrlBoard_cheweishi`、`Meal_Delivery_Vehicle`、`Patrol_Vehicle_Chassis`、`Sweeper_VCU` 已接入公共 Boot；`Airport_vehicle`、`CageDumper` 仍为旧 Boot 网络下载架构，切换前必须先改造 App，并确认旧设备迁移方案。
+`Top_Flying_Wing`、`LockCtrlBoard_cheweishi`、`Meal_Delivery_Vehicle`、`Patrol_Vehicle_Chassis`、`Sweeper_VCU`、翻笼车 V2 和卷帘货柜 V2 使用公共 Boot。`Airport_vehicle` 和仍运行私有 Boot 的历史设备按[产品接入矩阵](docs/PRODUCT_MATRIX.md#旧架构迁移限制)迁移。
 
 ## 构建与验证
 

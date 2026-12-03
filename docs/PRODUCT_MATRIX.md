@@ -34,6 +34,7 @@
 | `LockCtrlBoard_cheweishi` | `0x08008000..0x0803E7FF` | 218 KiB | 以产品发布合同为准 |
 | `Meal_Delivery_Vehicle` | `0x08008000..0x0803DFFF` | 216 KiB | 发布合同限制 216 KiB；App 的 `boot_cfg.h` 大小上限为 218 KiB |
 | `Patrol_Vehicle_Chassis` | `0x08008000..0x0803DFFF` | 216 KiB | `0x0803E000..0x0803E7FF` 是产品配置恢复页，不能作为 App 链接空间 |
+| `CageDumper` | `0x08008000..0x0803DFFF` | 216 KiB | 发包与 OTA 都采用此上限。公共 Boot 安装时会擦除 `0x0803E000` 配置恢复页，App 在启动 OTA 前先完成配置恢复 |
 | `Sweeper_VCU` | `0x08008000..0x0803E7FF` | 218 KiB | App 的 `boot_cfg.h` 和发布合同上限均为 218 KiB |
 
 链接范围不能证明产品专属页在 OTA 或维修过程中保持不变；擦写范围和恢复行为须按实际使用的冻结 Boot 与产品实现核对。
