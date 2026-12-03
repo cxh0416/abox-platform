@@ -157,13 +157,13 @@ static int mqtt_candidate(const cJSON *params, ABoxCloudMqttTlsCandidate *out, i
     if (device_ca) {
         const cJSON *ca = unique_item(params, "mqttCaProfile");
         if (!cJSON_IsString(ca) || strcmp(ca->valuestring, ABOX_MQTT_DEVICE_CA_PROFILE) ||
-            strcmp(host->valuestring, ABOX_MQTT_DEVICE_HOST) || port->valuedouble != ABOX_MQTT_DEVICE_PORT ||
+            !ABoxMqttDeviceCa_IsHost(host->valuestring) || port->valuedouble != ABOX_MQTT_DEVICE_PORT ||
             cJSON_GetObjectItemCaseSensitive(params, "psk") ||
             cJSON_GetObjectItemCaseSensitive(params, "pskSecret") ||
             cJSON_GetObjectItemCaseSensitive(params, "pskIdentity") ||
             cJSON_GetObjectItemCaseSensitive(params, "pskGeneration")) return 0;
     } else if (cJSON_GetObjectItemCaseSensitive(params, "mqttCaProfile") ||
-               !strcmp(host->valuestring, ABOX_MQTT_DEVICE_HOST)) return 0;
+               ABoxMqttDeviceCa_IsHost(host->valuestring)) return 0;
     out->vid = vid ? vid->valuestring : NULL;
     out->host = host->valuestring;
     out->username = user ? user->valuestring : NULL;
