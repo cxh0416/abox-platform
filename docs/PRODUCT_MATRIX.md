@@ -2,17 +2,18 @@
 
 ## 当前状态
 
-| 产品 | MCU/封装 | 运行方式 | 构建基线 | OTA/Boot 状态 | 产品专属边界 |
+| 产品 | 发布板型 | 运行方式 | 构建基线 | OTA/Boot 状态 | 产品专属边界 |
 |---|---|---|---|---|---|
-| `Top_Flying_Wing` | STM32F105R / LQFP64 | 裸机 | CMake | 已使用公共 Boot V2，App 下载 | 顶飞翼 CAN 与安全停止状态机 |
-| `LockCtrlBoard_cheweishi` | STM32F105R / LQFP64 | 裸机 | CMake | 已使用公共 Boot V2，App 下载 | 锁板 RS485 与温度总线 |
-| `Meal_Delivery_Vehicle` | STM32F105R / LQFP64 | 裸机 | CMake | 已使用公共 Boot V2，App 下载 | 双锁 RS485/MQTT |
-| `Patrol_Vehicle_Chassis` | STM32F105R / LQFP64 | FreeRTOS | CMake | 已使用公共 Boot V2，App 下载 | 底盘运动、转向与配置恢复页 |
-| `Sweeper_VCU` | STM32F105R / LQFP64 | FreeRTOS | CMake | 已使用公共 Boot V2，App 下载 | VCU 任务、IWDG、双 CAN |
+| 中天飞翼、乐聚飞翼 | V1/GD32，V2/STM32 | 裸机 | CMake | 公共 Boot V2，UFS | 顶飞翼 CAN 与安全停止状态机 |
+| `LockCtrlBoard_cheweishi` | STM32F105R / LQFP64 | 裸机 | CMake | 公共 Boot V2，UFS | 锁板 RS485 与温度总线 |
+| `Meal_Delivery_Vehicle` | V1/GD32，V2/STM32 | 裸机 | CMake | 公共 Boot V2，UFS | 双锁 RS485/MQTT |
+| `Patrol_Vehicle_Chassis` | V1/GD32，V2/STM32 | FreeRTOS | CMake | 公共 Boot V2，UFS | 底盘运动、转向与配置恢复页 |
+| `Sweeper_VCU` | V1/GD32，V2/STM32，V3/GD32 | FreeRTOS | CMake | 公共 Boot V2，V1/V2 用 UFS，V3 用 NOR | VCU 任务、IWDG、双 CAN |
+| `CageDumper` | V2/STM32 | FreeRTOS | CMake | 公共 Boot V2，UFS 台架候选 | 8 路输入与电机 CAN |
+| `rolling_door` | V2/STM32 | 裸机 | CMake | 公共 Boot V2，UFS | RS485、卷帘与继电器 |
 | `Airport_vehicle` | STM32F105R / LQFP64 | 裸机 | CMake | 旧 Boot 通过 HTTP 下载，待迁移 | 遥控、驱动、CAN、EC800 |
-| `CageDumper` | STM32F105R / LQFP64 | 裸机 | CMake | 旧 Boot 通过 HTTP 下载，待迁移 | 8 路输入与电机 CAN |
 
-“已使用公共 Boot”表示产品仓库不再保存私有 `boot/` 源码，正式脚本直接消费公共平台冻结的 `ABox_Boot.bin`。“待迁移”表示当前 App 尚未具备 Boot V2 所需的 CA/UFS 下载、稳定槽和 Boot State V3 流程，不能直接替换 Boot 二进制。
+表中的板型取自产品构建目标和已有发布清单。V1、V2、V3 的 MCU 及 App 后缀见[公共发布合同](PLATFORM_CONTRACT.md#61-app-软件版本与板型后缀)。公共 Boot 目标消费相应板型的冻结制品。待迁移的旧 App 和 Boot 按下文处理。
 
 ## Boot V2 地址合同
 
@@ -43,19 +44,17 @@
 
 ## 当前公共 Boot 发布线
 
-| 产品 | App 交付产物 | Boot 交付产物 | 当前 Boot |
+| 目标 | 冻结 Boot 版本 | OTA 介质 | 描述符特性 |
 |---|---|---|---|
-| `Top_Flying_Wing` | `TopFlyingWing_App.bin` | `ABox_Boot.bin` | `abox-boot-2.3.0` |
-| `LockCtrlBoard_cheweishi` | `LockCtrlBoard_App.bin` | `ABox_Boot.bin` | `abox-boot-2.3.0` |
-| `Meal_Delivery_Vehicle` | `MealDeliveryVehicle_App.bin` | `ABox_Boot.bin` | `abox-boot-2.3.0` |
-| `Patrol_Vehicle_Chassis` | `Patrol_Vehicle_Chassis_App.bin` | `ABox_Boot.bin` | `abox-boot-2.3.0` |
-| `Sweeper_VCU` | `Sweeper_VCU_App.bin` | `ABox_Boot.bin` | `abox-boot-2.3.0` |
+| V1/GD32 | `abox-boot-2.3.0-gd` | EC800 UFS | ABI 1，`0x0000000F` |
+| V2/STM32 | `abox-boot-2.3.0` | EC800 UFS | ABI 1，`0x0000000F` |
+| 清扫车 V3/GD32 | `abox-boot-2.3.0-gd-v3-nor` | 板载 NOR | ABI 1，`0x0000001D` |
 
-以上五个产品均使用 `otaScheme=boot_v2_ufs`、`otaDownloader=app`、描述符 ABI 1 和特性掩码 `0x0000000F`。平台必须通过真实 `get_info` 获得 `otaReady=true`，不能从公共心跳、构建结果或 MQTT 确认推断设备具备 OTA 能力。
+以该产品发布清单冻结的 Boot 版本和摘要为准。平台从 `get_info` 核对板型、`otaScheme`、`otaDownloader=app`、描述符及 `otaReady=true`，再匹配 OTA 制品。
 
 ## 旧架构迁移限制
 
-`Airport_vehicle` 和 `CageDumper` 当前仍由 Boot 执行 HTTP 下载，App 只写旧 OTA 请求页。切换公共 Boot V2 前必须：
+`Airport_vehicle` 以及仍在使用旧私有 Boot 的历史设备，由 Boot 执行 HTTP 下载，App 写旧 OTA 请求页。这些设备切换公共 Boot V2 前必须：
 
 1. 在 App 中接入 CA/UFS 下载、镜像校验、稳定槽初始化和 Boot State V3；
 2. 调整内部 OTA 协议和 `get_info` 能力字段；
