@@ -57,7 +57,7 @@ static void gate(ABoxMqttRuntime *r, uint8_t on) {
 }
 static uint8_t config(ABoxMqttRuntime *r, const ABoxMqttConfig *c) {
   if (!c || !c->host || !c->port || c->tls_enabled > 1U ||
-      (!strcmp(c->host, ABOX_MQTT_DEVICE_HOST) &&
+      (ABoxMqttDeviceCa_IsHost(c->host) &&
        (!r->options.device_ca_enabled || !c->tls_enabled || c->port != ABOX_MQTT_DEVICE_PORT ||
         c->tls_credentials.mode != ABOX_TLS_AUTH_CA)) ||
       (r->options.require_tls && c->tls_enabled != 1U) ||
@@ -118,7 +118,7 @@ static int start(ABoxMqttRuntime *r, uint32_t now) {
   return 1;
 }
 static uint8_t device_broker(const ABoxMqttRuntime *r) {
-  return r->options.device_ca_enabled && !strcmp(r->requested.host, ABOX_MQTT_DEVICE_HOST);
+  return r->options.device_ca_enabled && ABoxMqttDeviceCa_IsHost(r->requested.host);
 }
 static uint8_t ca_ready(ABoxMqttRuntime *r) {
   return device_broker(r) ? r->callbacks.device_ca_ready(r->callbacks.user)
