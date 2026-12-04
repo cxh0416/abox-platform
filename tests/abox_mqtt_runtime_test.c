@@ -387,7 +387,7 @@ int main(void)
     assert(ABoxMqttRuntime_Stage(&runtime, &first));
 
     const char *ca_hosts[] = {"secure.example", "zxwl.ntiov.com", "mqtt-device.zxwl.ntiov.com",
-                              "abox-mqtt.zxwl.ntiov.com"};
+                              "abox-mqtt.zxwl.ntiov.com", "mqtt.abox.ntiov.com"};
     for (unsigned ci = 0; ci < sizeof(ca_hosts) / sizeof(ca_hosts[0]); ++ci) {
         Fixture tls_fixture = {0};
         ABoxEc800At tls_at;

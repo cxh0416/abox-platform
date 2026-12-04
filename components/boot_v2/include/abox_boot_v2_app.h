@@ -13,6 +13,9 @@ extern "C" {
 #define ABOX_BOOT_V2_APP_URL_SIZE 256U
 #define ABOX_BOOT_V2_APP_VERSION_SIZE 32U
 #define ABOX_BOOT_V2_APP_RAW_CHUNK 1024U
+#define ABOX_BOOT_V2_DEVICE_OTA_ORIGIN "https://fw.abox.ntiov.com:20443"
+#define ABOX_BOOT_V2_DEVICE_OTA_CA_FILE "UFS:fw_ota_ca_v1.pem"
+#define ABOX_BOOT_V2_DEVICE_OTA_CA_PROFILE "device-ota-rsa-v1"
 
 #define ABOX_BOOT_V2_APP_ERROR_UNSUPPORTED 1001U
 #define ABOX_BOOT_V2_APP_ERROR_CA 1002U
@@ -81,6 +84,8 @@ typedef struct {
     uint32_t app_max_size;
     /* Optional V3 slot medium. EC800 UFS is still the HTTPS download spool. */
     struct ABoxNor *nor;
+    /* Optional UFS trust file. NULL retains the original ota_ca.pem. */
+    const char *ca_file;
 } ABoxBootV2AppConfig;
 
 /* Startup/idle initialization only; callers must quiesce an active session

@@ -6,6 +6,11 @@
 hardwareContract、Boot/App 标识、HTTPS origin、就绪门禁和配置持久化适配。URL、请求体、
 响应、requestId 和 pollToken 缓冲区均由产品持有。模块不写 Flash，也不持有产品配置 ABI。
 
+`ABOX_ENROLLMENT_DEFAULT_ORIGIN` 为 `https://enroll.abox.ntiov.com:20443`，沿用
+`UFS:enrollment_ca_v1.pem`。启用 MQTT 专用 CA 的设备在新入口的申请中同时提交
+`mqttCaProfile="broker-rsa-v1"` 和 `mqttDeviceCaHost="mqtt.abox.ntiov.com"`。
+领取凭据时，专用 CA 模式接受新 MQTT 主域名及两个存量 MQTT 域名，端口为 `19688`。
+
 `ABoxEnrollmentEc800Http` 执行 EC800 HTTPS POST，收到完整的 `QHTTPREAD: 0` 后回调入网
 核心。`QHTTPSTOP` 只用于失败或取消时中止尚未完成的请求；中止失败会阻止新 HTTPS
 操作，只有物理 modem reset 后才能调用 `AfterModemReset` 恢复。产品先确认 modem 上电、CA、

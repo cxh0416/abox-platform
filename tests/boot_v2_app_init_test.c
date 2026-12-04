@@ -183,6 +183,7 @@ int main(void)
     }
     {
         ABoxBootV2AppRequest req = {0};
+        ABoxBootV2AppConfig device_config = config;
         strcpy(req.version, "test-next");
         strcpy(req.url, "https://ota.example/fw-revisions/test/test-next/app.bin");
         req.size=128U; req.crc32=1U;
@@ -200,6 +201,16 @@ int main(void)
         assert(ABoxBootV2App_Start(&req));
         assert(!strcmp(g.url, req.url));
         assert(!strcmp(g.downloader.config.ca_file, "UFS:ota_ca.pem"));
+        device_config.ota_origin = ABOX_BOOT_V2_DEVICE_OTA_ORIGIN;
+        device_config.ca_file = "UFS:bad\"file.pem";
+        assert(!ABoxBootV2App_Init(&port, &device_config));
+        device_config.ca_file = ABOX_BOOT_V2_DEVICE_OTA_CA_FILE;
+        assert(ABoxBootV2App_Init(&port, &device_config)); g.provisioned=1U;
+        assert(!ABoxBootV2App_Start(&req));
+        strcpy(req.url, ABOX_BOOT_V2_DEVICE_OTA_ORIGIN "/fw-revisions/test/test-next/app.bin");
+        assert(ABoxBootV2App_Start(&req));
+        assert(!strcmp(g.url, req.url));
+        assert(!strcmp(g.downloader.config.ca_file, ABOX_BOOT_V2_DEVICE_OTA_CA_FILE));
     }
     return 0;
 }

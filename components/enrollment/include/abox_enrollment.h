@@ -9,6 +9,8 @@
 extern "C" {
 #endif
 
+#define ABOX_ENROLLMENT_DEFAULT_ORIGIN "https://enroll.abox.ntiov.com:20443"
+
 typedef struct {
     const char *uid, *iccid, *vid, *hardware_contract, *boot_version, *app_version;
 } ABoxEnrollmentIdentity;
@@ -58,6 +60,7 @@ typedef struct {
     ABoxEnrollmentState state;
 } ABoxEnrollment;
 
+/* A NULL https_origin selects the default device Enrollment endpoint. */
 int ABoxEnrollment_Init(ABoxEnrollment *enrollment, const ABoxEnrollmentPort *port,
                         const ABoxEnrollmentBuffers *buffers, const char *https_origin);
 /* Set from the product hardware contract before the first Poll. Init defaults

@@ -1,4 +1,5 @@
 #include "abox_boot_v2_app.h"
+#include "abox_boot_v2_device_ota_ca_pem.h"
 #include "abox_platform_port.h"
 #include "abox_boot_v2_installer.h"
 #include "abox_boot_v2_nor.h"
@@ -234,7 +235,8 @@ static void prepare_flash(void)
     memcpy(flash_mem + ABOX_BOOT_V2_DESCRIPTOR_ADDR - BASE, &descriptor, sizeof(descriptor));
 }
 
-static void init_app_for(ABoxNor *nor)
+static void init_app_with_ca(ABoxNor *nor, const char *ca_file,
+                             const uint8_t *ca_pem, uint32_t ca_length)
 {
     ABoxBootV2AppPort port = {
         0, tick, submit, send_payload, begin_raw, has_pending, is_active,
@@ -242,12 +244,18 @@ static void init_app_for(ABoxNor *nor)
     };
     ABoxBootV2AppConfig config = {
         "https://ota.example:20443", "meal_delivery_vehicle", "meal_delivery_vehicle_app.bin",
-        "abox-v2-", "abox-v2-current", ca, sizeof(ca) - 1U,
+        "abox-v2-", "abox-v2-current", ca_pem, ca_length,
         0x08008000U, 128U, 0x36800U
     };
     config.nor = nor;
+    config.ca_file = ca_file;
     if (use_seed_gate) port.may_start_seed = may_start_seed;
     assert(ABoxBootV2App_Init(&port, &config));
+}
+
+static void init_app_for(ABoxNor *nor)
+{
+    init_app_with_ca(nor, NULL, ca, sizeof(ca) - 1U);
 }
 
 static void init_app(void) { init_app_for(NULL); }
@@ -324,6 +332,51 @@ static void test_ca_error_is_distinct(void)
     assert(ABoxBootV2App_LastError() == ABOX_BOOT_V2_APP_ERROR_CA);
     assert(strcmp(ABoxBootV2App_Phase(), "RETRY_WAIT") == 0);
     assert(strstr(last_log, "CA_UPLOAD") != 0);
+}
+
+static void test_device_ca_file_is_uploaded_and_read_back(void)
+{
+    const uint8_t *pem = (const uint8_t *)g_device_ota_ca_pem;
+    const unsigned length = sizeof(g_device_ota_ca_pem) - 1U;
+    char reply[40];
+    unsigned offset = 0U;
+    reset_transport();
+    init_app_with_ca(NULL, ABOX_BOOT_V2_DEVICE_OTA_CA_FILE, pem, length);
+    assert(ABoxBootV2App_BeginProvisioning());
+    for (unsigned index = 0U; index < PROBE_COUNT; ++index) complete(ABOX_BOOT_V2_AT_OK);
+    assert(!strcmp(command, "AT+QFOPEN=\"fw_ota_ca_v1.pem\",2"));
+    complete(ABOX_BOOT_V2_AT_ERROR);
+    assert(!strcmp(command, "AT+QFOPEN?"));
+    line("+QFOPEN: \"UFS:fw_ota_ca_v1.pem\",4");
+    complete(ABOX_BOOT_V2_AT_OK);
+    assert(!strcmp(command, "AT+QFCLOSE=4"));
+    complete(ABOX_BOOT_V2_AT_OK);
+    assert(!strcmp(command, "AT+QFDEL=\"fw_ota_ca_v1.pem\""));
+    complete(ABOX_BOOT_V2_AT_OK);
+    snprintf(reply, sizeof(reply), "AT+QFUPL=\"fw_ota_ca_v1.pem\",%u,30", length);
+    assert(!strcmp(command, reply));
+    line("CONNECT");
+    ABoxBootV2App_Task();
+    assert(payload_count == 1U && sent_payload_length == length && !memcmp(sent_payload, pem, length));
+    complete(ABOX_BOOT_V2_AT_OK);
+    assert(!strcmp(command, "AT+QFOPEN=\"fw_ota_ca_v1.pem\",2"));
+    line("+QFOPEN: 4");
+    complete(ABOX_BOOT_V2_AT_OK);
+    while (offset < length) {
+        unsigned chunk = length - offset;
+        if (chunk > ABOX_BOOT_V2_APP_RAW_CHUNK) chunk = ABOX_BOOT_V2_APP_RAW_CHUNK;
+        snprintf(reply, sizeof(reply), "AT+QFREAD=4,%u", chunk);
+        assert(!strcmp(command, reply));
+        snprintf(reply, sizeof(reply), "CONNECT %u", chunk);
+        line(reply);
+        raw(pem + offset, (uint16_t)chunk);
+        complete(ABOX_BOOT_V2_AT_OK);
+        assert(!ABoxBootV2App_IsProvisioned());
+        offset += chunk;
+    }
+    assert(!strcmp(command, "AT+QFCLOSE=4"));
+    complete(ABOX_BOOT_V2_AT_OK);
+    assert(ABoxBootV2App_IsProvisioned() && ABoxBootV2App_LastError() == 0U);
 }
 
 static void test_candidate_download(ABoxBootV2AtResult disconnect_result,
@@ -881,6 +934,7 @@ int main(void)
     test_probe_error_and_retry();
     test_missing_ca_is_uploaded_and_verified();
     test_ca_error_is_distinct();
+    test_device_ca_file_is_uploaded_and_read_back();
     test_local_stable_seed_does_not_use_http(ABOX_BOOT_V2_AT_OK, ABOX_BOOT_V2_AT_OK);
     test_local_stable_seed_does_not_use_http(ABOX_BOOT_V2_AT_ERROR, ABOX_BOOT_V2_AT_OK);
     test_local_stable_seed_does_not_use_http(ABOX_BOOT_V2_AT_OK, ABOX_BOOT_V2_AT_ERROR);

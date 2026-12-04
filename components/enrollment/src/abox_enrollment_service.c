@@ -110,7 +110,7 @@ int ABoxEnrollmentService_Init(ABoxEnrollmentService *s, ABoxEc800At *at,
                                const ABoxEnrollmentServicePort *port)
 {
     ABoxEnrollmentPort p;
-    if (!s || !at || !ca_file || !origin || !buffers || !port ||
+    if (!s || !at || !ca_file || !buffers || !port ||
         !port->now_ms || !port->network_ready || !port->needs_enrollment ||
         !port->identity || !port->mqtt_pause || !port->start_trial ||
         !port->trial_result || !port->cancel_trial) return 0;

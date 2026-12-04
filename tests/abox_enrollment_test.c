@@ -174,6 +174,7 @@ int main(void)
     e.device_ca = 1U;
     ABoxEnrollment_Poll(&e, 0U);
     CHECK(strstr(m.last_body, "\"mqttCaProfile\":\"broker-rsa-v1\"") && !strstr(m.last_body, "mqttAuth"));
+    CHECK(!strstr(m.last_body, "\"mqttDeviceCaHost\""));
     reply(&e, response, 201, "{\"requestId\":\"ca-1\",\"pollToken\":\"token-ca\",\"retryAfterSec\":1}", 1, 1U);
     ABoxEnrollment_Poll(&e, 1001U);
     reply(&e, response, 200, approved, 1, 1002U);
@@ -184,6 +185,18 @@ int main(void)
           "\"password\":\"fixture_password\",\"tlsEnabled\":true,\"tlsProfileId\":\"1\",\"authMode\":\"ca\","
           "\"mqttCaProfile\":\"broker-rsa-v1\"}}", 1, 121003U);
     CHECK(e.state == ABOX_ENROLLMENT_TRIAL && m.last_credential.tls_credentials.mode == ABOX_TLS_AUTH_CA);
+    CHECK(ABoxEnrollment_Init(&e, &port, &buffers, NULL));
+    e.device_ca = 1U;
+    ABoxEnrollment_Poll(&e, 0U);
+    CHECK(!strcmp(m.last_url, "https://enroll.abox.ntiov.com:20443/api/v1/enroll/abox/requests"));
+    CHECK(strstr(m.last_body, "\"mqttDeviceCaHost\":\"mqtt.abox.ntiov.com\""));
+    reply(&e, response, 201, "{\"requestId\":\"ca-2\",\"pollToken\":\"token-ca\",\"retryAfterSec\":1}", 1, 1U);
+    ABoxEnrollment_Poll(&e, 1001U);
+    reply(&e, response, 200, "{\"requestId\":\"ca-2\",\"status\":\"approved\",\"vid\":\"CANON001\","
+          "\"mqtt\":{\"host\":\"mqtt.abox.ntiov.com\",\"port\":19688,\"username\":\"per_device\","
+          "\"password\":\"fixture_password\",\"tlsEnabled\":true,\"tlsProfileId\":\"1\",\"authMode\":\"ca\","
+          "\"mqttCaProfile\":\"broker-rsa-v1\"}}", 1, 1002U);
+    CHECK(e.state == ABOX_ENROLLMENT_TRIAL && !strcmp(m.last_credential.host, "mqtt.abox.ntiov.com"));
     puts("ABox legacy, PSK and dedicated CA enrollment request binding passed");
     return 0;
 }

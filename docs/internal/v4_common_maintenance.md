@@ -12,16 +12,17 @@
 
 同一候选包和相同现场起点可复用通过记录。SHA-256、产品分支、板型、Boot、旧 App 或接入方式发生变化时，重新验证受影响路径。每次正式下发前由执行者核对记录，缺少通过记录的车辆保持待下发。实际到车后逐台确认，再处理下一台。
 
+采用标准设备 OTA 入口的 App 校验 `UFS:fw_ota_ca_v1.pem` 中的单张设备 OTA 根证书，并在内部 `get_info` 的 `data.result.otaCaProfile` 返回字符串 `device-ota-rsa-v1`。`otaProvisioned` 和 `otaReady` 仍返回布尔值，下载就绪以 `otaReady` 为准。平台取得与当前心跳版本一致的新鲜成功查询，且该 Profile 与 `otaReady=true` 同时满足时，使用 `https://fw.abox.ntiov.com:20443` 下发同一不可变镜像。缺少新 Profile 的已确认旧固件使用 `https://ota.zxwl.ntiov.com:20443`。查询过期或版本变化时先补查，已声明新 Profile 的设备等就绪后再下发。
+
 ## 入网、在线和授时
 
 首次入网使用已认证 HTTPS，设备声明固定硬件合同；平台按注册信息核对身份，发放每设备 MQTT 凭据和 TLS 目标。TLS 的 CA 或 PSK、对应证书或密钥注入、模组支持、时间和服务端监听器必须与设备实际能力一致。设备不得将明文候选作为成功入网或连接降级路径。产品运行层统一使用 `ABoxMqttRuntimeOptions_V4Ec800`；启动配置、试连和恢复均拒绝明文。已保存的非 TLS 参数不构成有效入网凭据，进入 HTTPS 重新入网流程。仅在完成连接、订阅、独立心跳证明、持久化与读回之后确认首次入网。入网进行中的唯一 AT owner 和公共恢复由 `ABoxAppService`、`ABoxEnrollmentService` 与既有 MQTT runtime 管理。
 
 在线状态以匹配已登记产品的 Manifest 和新的非保留心跳为准；日志、响应、Broker PUBACK 和保留报文不能代替在线心跳。网络变化后沿用公共重连与 Manifest/Heartbeat/State 顺序。授时使用 [内部授时 V2](../protocols/A-BOX内部授时协议-V2.0.md)：TLS 认证成功后，设备以当前连接序号匹配请求和响应；服务器按注册产品及激活设备身份归属处理，授时服务和设备时钟质量分别核验。TLS 连接成功不等于授时成功。
 
-支持设备专用 MQTT 根的固件可在首次入网请求中声明 `mqttCaProfile="broker-rsa-v1"`。
-已批准的响应须绑定原 `requestId`，并在 `mqtt` 对象回显相同配置名、`authMode="ca"`、
-设备域名 `mqtt-device.zxwl.ntiov.com`、端口 `19688` 和本产品的 TLS profile。
-设备在独立 MQTT 上下文核对专用根文件，首次 HTTPS 入网使用既有入网根。
+新的首次入网默认使用 `https://enroll.abox.ntiov.com:20443` 和已有入网根。支持新 MQTT 端点的固件在申请中声明 `mqttCaProfile="broker-rsa-v1"` 和 `mqttDeviceCaHost="mqtt.abox.ntiov.com"`。
+已批准的响应须绑定原 `requestId`，并在 `mqtt` 对象返回相同的 CA Profile、`authMode="ca"`、`mqtt.abox.ntiov.com`、端口 `19688` 和本产品的 TLS profile。
+只声明同一 CA Profile 的旧固件继续领取该固件支持的 `mqtt-device.zxwl.ntiov.com`。设备在独立 MQTT 上下文核对专用根文件。
 
 ## MQTT 受控配置
 
@@ -30,7 +31,7 @@
 显式迁移专用根时，`get_info` 的 `data.result.mqttCaProfile="broker-rsa-v1"` 声明固件能力。
 平台可在查询参数中带 `view="mqtt"` 读取 MQTT 配置和能力。随后在 `set_mqtt` 参数中携带
 相同的 `mqttCaProfile`、专用域名和端口、`tlsEnabled=true` 及产品的整数 `tlsProfileId`。
-当 `data.result.mqttDeviceCaHost` 回报 `"abox-mqtt.zxwl.ntiov.com"` 时，平台可显式选择新域名。已保存的 `mqtt-device.zxwl.ntiov.com` 仍可在过渡固件上启动和作为试连失败后的恢复端点。当前目标以独立查询的 `mqttHost` 为准。
+专用 CA 配置事务默认使用设备在 `data.result.mqttDeviceCaHost` 声明的域名。新版声明 `mqtt.abox.ntiov.com`，声明 `abox-mqtt.zxwl.ntiov.com` 的旧版仍使用该地址。送餐车在专用 CA 接入下变更 VID 时也按本次查询的声明选址。新版固件兼容已保存的两个旧设备域名，可从旧地址启动并在试连失败后恢复。实际持久地址以独立查询的 `mqttHost` 为准。
 `vid`、`username`、`password` 可以一起省略，或全部提供当前设备正在使用的值。候选使用相同
 MQTT 身份并切为 CA 认证。试连与回退遵循本节原有事务。迁移完成需在新连接上收到关联新心跳，
 并通过独立查询读回已保存的主机、端口、TLS 及认证模式。

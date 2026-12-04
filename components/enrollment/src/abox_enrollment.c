@@ -71,7 +71,8 @@ int ABoxEnrollment_Init(ABoxEnrollment *e, const ABoxEnrollmentPort *port,
         !buffers->request_id || !buffers->poll_token ||
         buffers->url_size < 80U || buffers->body_size < 160U ||
         buffers->response_size < 256U || buffers->request_id_size < 37U ||
-        buffers->poll_token_size < 44U || !origin) return 0;
+        buffers->poll_token_size < 44U) return 0;
+    if (!origin) origin = ABOX_ENROLLMENT_DEFAULT_ORIGIN;
     length = strlen(origin);
     if (length < 9U || length > 160U || strncmp(origin, "https://", 8U) ||
         origin[length - 1U] == '/') return 0;
@@ -105,6 +106,7 @@ int ABoxEnrollment_RequirePsk(ABoxEnrollment *e)
 void ABoxEnrollment_Poll(ABoxEnrollment *e, uint32_t now)
 {
     ABoxEnrollmentIdentity id = {0};
+    const char *mqtt_fields = "";
     int count;
     if (!e || e->cancelled || e->state != ABOX_ENROLLMENT_WAITING) return;
     if (!e->due && (uint32_t)(now - e->retry_started) < e->retry_delay) return;
@@ -127,13 +129,19 @@ void ABoxEnrollment_Poll(ABoxEnrollment *e, uint32_t now)
         count = snprintf(e->buffers.url, e->buffers.url_size,
                          "%s/api/v1/enroll/abox/requests", e->origin);
         if (count < 0 || (size_t)count >= e->buffers.url_size) return;
+        if (e->device_ca) {
+            mqtt_fields = !strcmp(e->origin, ABOX_ENROLLMENT_DEFAULT_ORIGIN)
+                ? ",\"mqttCaProfile\":\"" ABOX_MQTT_DEVICE_CA_PROFILE
+                  "\",\"mqttDeviceCaHost\":\"" ABOX_MQTT_DEVICE_PRIMARY_HOST "\""
+                : ",\"mqttCaProfile\":\"" ABOX_MQTT_DEVICE_CA_PROFILE "\"";
+        } else if (e->require_psk) {
+            mqtt_fields = ",\"mqttAuth\":\"psk\"";
+        }
         count = snprintf(e->buffers.body, e->buffers.body_size,
                          "{\"uid\":\"%s\",\"iccid\":\"%s\",\"vid\":\"%s\","
                          "\"hardwareContract\":\"%s\",\"bootVersion\":\"%s\","
                          "\"appVersion\":\"%s\"%s}", id.uid, id.iccid, id.vid,
-                         id.hardware_contract, id.boot_version, id.app_version,
-                         e->device_ca ? ",\"mqttCaProfile\":\"" ABOX_MQTT_DEVICE_CA_PROFILE "\"" :
-                         e->require_psk ? ",\"mqttAuth\":\"psk\"" : "");
+                         id.hardware_contract, id.boot_version, id.app_version, mqtt_fields);
     }
     if (count < 0 || (size_t)count >= e->buffers.body_size) return;
     if (e->port.post(e->port.user, e->buffers.url, e->buffers.body,

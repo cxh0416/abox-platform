@@ -98,6 +98,9 @@ int main(void)
         cJSON_ReplaceItemInObject(params, "host", cJSON_CreateString("abox-mqtt.zxwl.ntiov.com"));
         assert(ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate));
         assert(strcmp(candidate.host, "abox-mqtt.zxwl.ntiov.com") == 0);
+        cJSON_ReplaceItemInObject(params, "host", cJSON_CreateString("mqtt.abox.ntiov.com"));
+        assert(ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate));
+        assert(strcmp(candidate.host, "mqtt.abox.ntiov.com") == 0);
         assert(!ABoxCloudInternalV2_MqttTlsCandidate(params, &candidate));
         cJSON_ReplaceItemInObject(params, "host", cJSON_CreateString("zxwl.ntiov.com"));
         assert(!ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate));

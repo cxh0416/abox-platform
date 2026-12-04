@@ -5,7 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define ABOX_BOOT_V2_CA_FILE "ota_ca.pem"
+#define ABOX_BOOT_V2_CA_FILE "UFS:ota_ca.pem"
+#define ABOX_BOOT_V2_CA_COMMAND_SIZE 64U
 #define ABOX_BOOT_V2_PROVISION_RETRY_1_MS 5000U
 #define ABOX_BOOT_V2_PROVISION_RETRY_2_MS 15000U
 #define ABOX_BOOT_V2_PROVISION_RETRY_3_MS 60000U
@@ -167,6 +168,17 @@ static uint32_t crc_update(uint32_t crc, const uint8_t *data, uint32_t length)
     return crc;
 }
 
+static int valid_ca_file(const char *ca_file)
+{
+    const char *p;
+    if (!ca_file || strncmp(ca_file, "UFS:", 4U) || !ca_file[4] ||
+        strlen(ca_file) >= ABOX_HTTPS_UFS_FILE_SIZE) return 0;
+    for (p = ca_file + 4; *p; ++p)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '.' || *p == '-' || *p == '_')) return 0;
+    return 1;
+}
+
 static int valid_config(const ABoxBootV2AppConfig *config)
 {
     return config->ota_origin && strncmp(config->ota_origin, "https://", 8U) == 0 &&
@@ -174,6 +186,9 @@ static int valid_config(const ABoxBootV2AppConfig *config)
            config->running_version && config->running_version[0] &&
            strlen(config->running_version) < ABOX_BOOT_V2_APP_VERSION_SIZE &&
            config->ca_pem && config->ca_pem_length &&
+           (!config->ca_file || (valid_ca_file(config->ca_file) &&
+             strlen(config->ca_file + 4) <=
+                 ABOX_BOOT_V2_CA_COMMAND_SIZE - sizeof("AT+QFUPL=\"\",4294967295,30"))) &&
            config->app_size && config->app_size <= config->app_max_size &&
            (!config->nor || (config->nor->ready && config->app_size >= 8U &&
                              config->app_max_size <= ABOX_BOOT_V2_NOR_PAYLOAD_MAX));
@@ -399,11 +414,11 @@ static void download_fail(uint32_t error)
 
 static void begin_ca_upload(void)
 {
-    char command[64];
+    char command[ABOX_BOOT_V2_CA_COMMAND_SIZE];
     g.ca_repair_attempted = 1U;
     g.state = ST_CA_UPLOAD;
     (void)snprintf(command, sizeof(command), "AT+QFUPL=\"%s\",%lu,30",
-                   ABOX_BOOT_V2_CA_FILE, (unsigned long)g.cfg.ca_pem_length);
+                   g.cfg.ca_file + 4, (unsigned long)g.cfg.ca_pem_length);
     (void)submit_command(command, 40000U);
 }
 
@@ -501,14 +516,10 @@ static int valid_transport(const char *origin, const char *ca_file)
 {
     const char *p;
     if (!origin || strncmp(origin, "https://", 8U) || !origin[8] ||
-        !ca_file || strncmp(ca_file, "UFS:", 4U) || !ca_file[4] ||
-        strlen(ca_file) >= ABOX_HTTPS_UFS_FILE_SIZE) return 0;
+        !valid_ca_file(ca_file)) return 0;
     for (p = origin + 8; *p; ++p)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
               (*p >= '0' && *p <= '9') || *p == '.' || *p == '-' || *p == ':')) return 0;
-    for (p = ca_file + 4; *p; ++p)
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
-              (*p >= '0' && *p <= '9') || *p == '.' || *p == '-' || *p == '_')) return 0;
     return 1;
 }
 
@@ -573,7 +584,7 @@ static int begin_request(const ABoxBootV2AppRequest *request, uint8_t seeding,
         g.downloader.config.ca_file = ca_file;
     } else {
         (void)snprintf(g.url, sizeof(g.url), "%s", request->url);
-        g.downloader.config.ca_file = "UFS:" ABOX_BOOT_V2_CA_FILE;
+        g.downloader.config.ca_file = g.cfg.ca_file;
     }
     (void)snprintf(g.version, sizeof(g.version), "%s", request->version);
     begin_download();
@@ -612,7 +623,8 @@ static void provision_succeeded(void)
             (void)submit_command(probes[g.probe_index], 5000U);
         else {
             g.state = ST_CA_OPEN;
-            (void)submit_command("AT+QFOPEN=\"ota_ca.pem\",2", 5000U);
+            (void)snprintf(command, sizeof(command), "AT+QFOPEN=\"%s\",2", g.cfg.ca_file + 4);
+            (void)submit_command(command, 5000U);
         }
         break;
     case ST_CA_OPEN:
@@ -660,16 +672,16 @@ static void provision_succeeded(void)
         g.handle_valid = 0U;
         if (g.ca_repair_pending) {
             g.ca_repair_pending = 0U;
-            g.state = ST_CA_DELETE;
-            (void)submit_command("AT+QFDEL=\"ota_ca.pem\"", 5000U);
         } else if (ca_matches()) {
             provision_ready();
+            break;
         } else if (g.ca_repair_attempted) {
             provision_fail(ABOX_BOOT_V2_APP_ERROR_CA);
-        } else {
-            g.state = ST_CA_DELETE;
-            (void)submit_command("AT+QFDEL=\"ota_ca.pem\"", 5000U);
+            break;
         }
+        g.state = ST_CA_DELETE;
+        (void)snprintf(command, sizeof(command), "AT+QFDEL=\"%s\"", g.cfg.ca_file + 4);
+        (void)submit_command(command, 5000U);
         break;
     case ST_CA_DELETE:
         begin_ca_upload();
@@ -677,7 +689,8 @@ static void provision_succeeded(void)
     case ST_CA_UPLOAD:
         g.handle_valid = 0U;
         g.state = ST_CA_OPEN;
-        (void)submit_command("AT+QFOPEN=\"ota_ca.pem\",2", 5000U);
+        (void)snprintf(command, sizeof(command), "AT+QFOPEN=\"%s\",2", g.cfg.ca_file + 4);
+        (void)submit_command(command, 5000U);
         break;
     default: break;
     }
@@ -944,7 +957,7 @@ static void event_received(ABoxBootV2AtEvent event, const uint8_t *data,
         if (g.state == ST_CA_QUERY) {
             char name[64];
             if (sscanf(line, "+QFOPEN: \"%63[^\"]\",%lu", name, &handle) == 2 &&
-                ufs_name_matches(name, ABOX_BOOT_V2_CA_FILE)) {
+                ufs_name_matches(name, g.cfg.ca_file + 4)) {
                 g.handle = (uint32_t)handle;
                 g.handle_valid = 1U;
             }
@@ -1007,6 +1020,7 @@ int ABoxBootV2App_Init(const ABoxBootV2AppPort *port,
     memset(&g, 0, sizeof(g));
     g.port = *port;
     g.cfg = *config;
+    if (!g.cfg.ca_file) g.cfg.ca_file = ABOX_BOOT_V2_CA_FILE;
     g.direct_supported = 1U;
     g.state = ST_WAIT;
     memset(&downloader_port, 0, sizeof(downloader_port));
@@ -1020,7 +1034,7 @@ int ABoxBootV2App_Init(const ABoxBootV2AppPort *port,
     downloader_port.log = downloader_log;
     downloader_port.rx_overflow_count = downloader_overflow;
     memset(&downloader_config, 0, sizeof(downloader_config));
-    downloader_config.ca_file = "UFS:" ABOX_BOOT_V2_CA_FILE;
+    downloader_config.ca_file = g.cfg.ca_file;
     downloader_config.transfer_buffer = g.port.transfer_buffer;
     downloader_config.transfer_buffer_size = g.port.transfer_buffer_size;
     downloader_config.vector_valid = downloader_vector;
