@@ -9,10 +9,14 @@ enum { CMD_NONE, CMD_OK, CMD_FAILED };
 enum { URC_NONE, URC_OK, URC_FAILED };
 enum { URC_DRAIN_MS = 1500U };
 enum { CFG_ECHO, CFG_RECV, CFG_VERSION, CFG_PDPCID, CFG_SESSION, CFG_REG, CFG_ATTACH_QUERY, CFG_ATTACH,
-       CFG_PDP_QUERY, CFG_APN, CFG_PDP_ACTIVATE, CFG_PDP_VERIFY, CFG_CA_CIPHER };
+       CFG_PDP_QUERY, CFG_APN, CFG_PDP_ACTIVATE, CFG_PDP_VERIFY, CFG_CA_CIPHER, CFG_PACKET_TIMEOUT };
 
 static void change(ABoxMqttEc800 *m, ABoxMqttEc800State state, uint32_t now)
 {
+    if (state != ABOX_MQTT_EC800_READY) {
+        m->consecutive_publish_timeouts = 0U;
+        m->first_timed_out_id = m->last_timed_out_id = 0U;
+    }
     if (m->v4_backoff) {
         ABoxMqttBackoff_Poll(&m->backoff, now);
         if (state == ABOX_MQTT_EC800_READY) ABoxMqttBackoff_Online(&m->backoff, now);
@@ -182,6 +186,7 @@ static void event(ABoxEc800Event kind, const uint8_t *bytes,
             ++m->counters.stale_publish;
             return;
         }
+        if (result == 0) m->consecutive_publish_timeouts = 0U;
         published(m, result == 0 ? ABOX_MQTT_EC800_PUBLISH_CONFIRMED
                                   : ABOX_MQTT_EC800_PUBLISH_FAILED);
         if (result != 0) m->close_requested = 1U;
@@ -263,6 +268,7 @@ static int valid_config(const ABoxMqttEc800Config *c, uint8_t endpoint)
         c->subscription_count > 8U || c->legacy_json > 1U ||
         c->mqtt_version > 4U || c->pdp_context_id > 16U || c->clean_session > 1U ||
         c->ca_retry_context >= ABOX_TLS_CONTEXT_CAPACITY ||
+        c->pkt_timeout_s > 60U || c->retry_times > 10U ||
         (c->subscription_count && !c->subscriptions) ||
         (c->apn && !valid_text(c->apn, 64U)) ||
         (c->username && *c->username && !valid_text(c->username, 32U)) ||
@@ -352,6 +358,11 @@ static void configure(ABoxMqttEc800 *m, uint32_t now)
         }
         switch (m->step) {
         case CFG_ECHO: strcpy(command, "ATE0"); break;
+        case CFG_PACKET_TIMEOUT:
+            snprintf(command, sizeof(command), "AT+QMTCFG=\"timeout\",%u,%u,%u,0",
+                     m->config.client_index, m->config.pkt_timeout_s ? m->config.pkt_timeout_s : 5U,
+                     m->config.retry_times);
+            break;
         case CFG_RECV:
             snprintf(command, sizeof(command), "AT+QMTCFG=\"recv/mode\",%u,0,0",
                      m->config.client_index); break;
@@ -399,6 +410,12 @@ static void configure(ABoxMqttEc800 *m, uint32_t now)
     m->command_result = CMD_NONE;
     m->entered_ms = now;
     switch (m->step) {
+    case CFG_ECHO:
+        m->step = m->config.pkt_timeout_s || m->config.retry_times ? CFG_PACKET_TIMEOUT : CFG_RECV;
+        return;
+    case CFG_PACKET_TIMEOUT:
+        m->step = CFG_RECV;
+        return;
     case CFG_REG:
         if (!m->registered) { fail_closed(m, now); return; }
         break;
@@ -564,12 +581,14 @@ void ABoxMqttEc800_Poll(ABoxMqttEc800 *m, uint32_t now)
         return;
     }
     if (m->state == ABOX_MQTT_EC800_READY) {
-        if (m->publish_active &&
-                   (uint32_t)(now - m->last_publish_ms) >=
-                   m->config.publish_timeout_ms) {
+        if (m->publish_active && (uint32_t)(now - m->last_publish_ms) >= m->config.publish_timeout_ms) {
             ++m->counters.publish_timeout;
-            published(m, ABOX_MQTT_EC800_PUBLISH_FAILED);
-            fail_closed(m, now);
+            if (!m->command_pending && m->publish_prompt && m->publish_msg_id &&
+                ++m->consecutive_publish_timeouts < m->config.publish_timeout_limit) {
+                if (!m->first_timed_out_id) m->first_timed_out_id = m->publish_msg_id;
+                m->last_timed_out_id = m->publish_msg_id;
+                published(m, ABOX_MQTT_EC800_PUBLISH_FAILED);
+            } else fail_closed(m, now);
         }
         return;
     }
@@ -676,6 +695,11 @@ void ABoxMqttEc800_OnModemReset(ABoxMqttEc800 *m, uint32_t now)
                 ABOX_MQTT_EC800_IDLE, now);
 }
 
+static uint16_t next_publish_id(uint16_t id)
+{
+    return id == UINT16_MAX ? 1U : (uint16_t)(id + 1U);
+}
+
 int ABoxMqttEc800_Publish(ABoxMqttEc800 *m, const char *topic,
                            const uint8_t *payload, size_t length,
                            uint8_t qos, uint8_t retain, uint64_t *operation)
@@ -691,8 +715,16 @@ int ABoxMqttEc800_Publish(ABoxMqttEc800 *m, const char *topic,
     /* Quectel requires msgid 0 for QoS 0. QoS 1 uses a nonzero ID for
      * the modem's publish completion URC. */
     if (qos) {
-        ++m->next_msg_id;
-        if (!m->next_msg_id) ++m->next_msg_id;
+        m->next_msg_id = next_publish_id(m->next_msg_id);
+        /* Across wrap, skip all IDs between the first and last soft timeout.
+         * A single lost result thus costs one ID, even on a long-lived session. */
+        if (m->next_msg_id == m->first_timed_out_id) {
+            m->next_msg_id = next_publish_id(m->last_timed_out_id);
+            if (m->next_msg_id == m->first_timed_out_id) {
+                fail_closed(m, m->at->port.tick_ms(m->at->port.context));
+                return 0;
+            }
+        }
     }
     msg_id = qos ? m->next_msg_id : 0U;
     snprintf(command, sizeof(command), "AT+QMTPUBEX=%u,%u,%u,%u,\"%s\",%u",
