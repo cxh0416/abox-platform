@@ -45,6 +45,12 @@ typedef struct {
     /* Zero disables certificate cipher retries. Set to the bound SSL context
      * only when the runtime has prepared that context for CA authentication. */
     uint8_t ca_retry_context;
+    /* Consecutive missing QoS 1 results after AT completion. Zero and one
+     * close on the first timeout. A matching successful publish resets it. */
+    uint8_t publish_timeout_limit;
+    /* Both zero leave EC800 settings alone. Packet timeout is 1..60 seconds
+     * (5 if only retries are set), retries 0..10. Retry notices are disabled. */
+    uint8_t pkt_timeout_s, retry_times;
 } ABoxMqttEc800Config;
 
 typedef struct {
@@ -89,6 +95,9 @@ typedef struct {
     ABoxMqttBackoff backoff;
     uint32_t retry_wait_ms;
     uint8_t v4_backoff, backoff_started;
+    uint8_t consecutive_publish_timeouts;
+    /* Bounds of the wire ID range retired in this session, in allocation order. */
+    uint16_t first_timed_out_id, last_timed_out_id;
 } ABoxMqttEc800;
 
 /* The caller owns every config string and buffer for the instance lifetime.

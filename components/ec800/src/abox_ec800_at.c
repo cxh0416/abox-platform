@@ -74,6 +74,19 @@ static int result_urc(const ABoxEc800At *at, const uint8_t *line,
     const char *command;
     if (!at->active_valid) return 0;
     command = at->active.command;
+    /* A publish result can be the only AT terminator. A delayed result for
+     * an older publish cannot release ownership of the current command. */
+    if (at->active_payload_sent && at->active.owner == ABOX_EC800_OWNER_MQTT &&
+        prefix(line, "+QMTPUBEX:")) {
+        unsigned long client, id;
+        int delivery;
+        if (sscanf(command, "AT+QMTPUBEX=%lu,%lu", &a, &b) == 2 &&
+            sscanf((const char *)line, "+QMTPUBEX: %lu,%lu,%d", &client, &id, &delivery) == 3 &&
+            client == a && id == b) {
+            *result = ABOX_EC800_RESULT_OK;
+            return 1;
+        }
+    }
     if (strncmp(command, "AT+QHTTPGET", 11U) == 0 &&
         sscanf((const char *)line, "+QHTTPGET: %lu", &a) == 1) {
         *result = a == 0U ? ABOX_EC800_RESULT_OK : ABOX_EC800_RESULT_ERROR;
@@ -214,10 +227,7 @@ static void emit_line(ABoxEc800At *at)
     }
     dispatch_line(at, line, length);
     if (at->active_valid && generation == at->generation) {
-        if (at->active_wait_payload && at->active.owner == ABOX_EC800_OWNER_MQTT &&
-            prefix(line, "+QMTPUBEX:"))
-            complete(at, ABOX_EC800_RESULT_OK);
-        else if (result_urc(at, line, &result))
+        if (result_urc(at, line, &result))
             complete(at, result);
         else if (terminal(line, &result)) {
             if (waits_for_urc(at->active.command) && result == ABOX_EC800_RESULT_OK) {
