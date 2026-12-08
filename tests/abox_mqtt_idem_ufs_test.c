@@ -9,7 +9,7 @@ typedef struct { uint8_t bytes[FILE_SIZE+1U]; size_t size; int exists; } File;
 typedef struct {
     File files[2]; ABoxUfsRequest request;
     uint64_t operation;
-    unsigned writes, cut_write;
+    unsigned writes, cut_write, marks;
     size_t prefix;
     int initialized, leased, busy, io_error, pending;
 } Disk;
@@ -48,7 +48,11 @@ static ABoxAsyncStatus poll(void *context,uint64_t operation,uint32_t *transferr
 static int cancel(void *context,uint64_t operation)
 { Disk *d=context; assert(operation==d->operation);d->pending=0;return 1; }
 static int initialized(void *context) { return ((Fixture *)context)->disk.initialized; }
-static int mark(void *context) { ((Fixture *)context)->disk.initialized=1;return 1; }
+static int mark(void *context)
+{
+    Disk *d=&((Fixture *)context)->disk;
+    ++d->marks; d->initialized=1; return 1;
+}
 static int acquire(void *context)
 { Fixture *f=context; if (f->disk.busy || f->disk.leased) return 0; f->disk.leased=1;return 1; }
 static void release(void *context)
@@ -181,4 +185,70 @@ static void failures(void)
     assert(ABoxUfsJournal_Status(&f.store.journal)<0 && !ABoxMqttIdemUfs_Load(&f.store,f.mono));
     puts("PASS corrupt/missing media, resource contention and uncertain finalization");
 }
-int main(void) { basic();cuts();failures();return 0; }
+static void initial_write_cuts(unsigned slot)
+{
+    for (size_t prefix=0;prefix<FILE_SIZE;++prefix) {
+        Fixture f={0}; size_t index;
+        f.disk.cut_write=slot+1U; f.disk.prefix=prefix;
+        boot(&f); settled(&f);
+        assert(ABoxUfsJournal_Status(&f.store.journal)==-1);
+        assert(f.disk.initialized==0 && f.disk.marks==0);
+        assert(f.disk.files[0].exists && f.disk.files[1].exists==(slot==1U));
+        assert(f.disk.files[slot].size==prefix);
+        if (slot==1U) assert(f.disk.files[0].size==FILE_SIZE);
+
+        f.disk.cut_write=0;
+        boot(&f); settled(&f);
+        assert(ABoxUfsJournal_Status(&f.store.journal)==1);
+        assert(f.disk.initialized==1 && f.disk.marks==1 && f.disk.writes==slot+3U);
+        assert(f.disk.files[0].size==FILE_SIZE && f.disk.files[1].size==FILE_SIZE);
+        /* If slot 1 is torn, recovery advances from slot 0's generation. */
+        assert(f.store.journal.sequence==slot+2U);
+        assert(ABoxMqttIdem_Find(&f.store.cache,"on1",digest,&index)==ABOX_IDEM_NEW);
+    }
+    printf("PASS slot %u: %u first-use write prefixes recovered\n",slot,FILE_SIZE);
+}
+static void reject_damaged_media(Fixture *f, unsigned existing_slots)
+{
+    unsigned writes=f->disk.writes, marks=f->disk.marks;
+    int marker=f->disk.initialized;
+    size_t index;
+    for (unsigned slot=0;slot<2;++slot) {
+        File *file=&f->disk.files[slot];
+        file->exists=(existing_slots & (1U<<slot))!=0;
+        file->size=file->exists ? FILE_SIZE-1U : 0;
+    }
+    boot(f); settled(f);
+    assert(ABoxUfsJournal_Status(&f->store.journal)==-1 && !f->disk.leased);
+    assert(f->disk.writes==writes && f->disk.marks==marks && f->disk.initialized==marker);
+    assert(ABoxMqttIdem_Find(&f->store.cache,"on1",digest,&index)==ABOX_IDEM_UNAVAILABLE);
+}
+static void initialized_media_damage(void)
+{
+    for (unsigned existing_slots=0;existing_slots<4;++existing_slots) {
+        Fixture f={0};
+        boot(&f); settled(&f);
+        assert(f.disk.initialized==1);
+        reject_damaged_media(&f,existing_slots);
+        f.disk.initialized=-1;
+        reject_damaged_media(&f,existing_slots);
+    }
+    puts("PASS used or unknown marker with 0, 1 or 2 missing slots: no writes");
+}
+static void virgin_both_slots_damaged(void)
+{
+    Fixture f={0};
+    reject_damaged_media(&f,3U);
+    puts("PASS virgin marker with both slots present and torn: no writes");
+}
+int main(int argc, char **argv)
+{
+    if (argc==1) { basic(); cuts(); failures(); }
+    else if (argc!=2) return 2;
+    else if (!strcmp(argv[1],"first_slot0_cut")) initial_write_cuts(0);
+    else if (!strcmp(argv[1],"first_slot1_cut")) initial_write_cuts(1);
+    else if (!strcmp(argv[1],"initialized_media_damage")) initialized_media_damage();
+    else if (!strcmp(argv[1],"virgin_both_slots_damaged")) virgin_both_slots_damaged();
+    else return 2;
+    return 0;
+}

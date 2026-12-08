@@ -51,7 +51,9 @@ QUERY 与 SAFETY_STOP 不进入持久离散动作队列。安全停止能否重�
 
 文件格式为公共 `A4J1` 外层和 `M4I1` 幂等快照，不兼容清扫车 `PWR1`、送餐车 `IDEM` 或飞翼现有 Flash 日志。产品后续迁移必须显式处理旧记录与保护窗口；不得覆盖旧文件或把旧记录损坏解释成首次使用。本轮组件提取不自动升级产品存储格式或子模块指针。
 
-只有两个文件均被明确证明不存在且产品初始化标记为 virgin，才允许新建日志。410 open failure 必须经 exact-name QFLST 证明不存在；通用 ERROR、损坏文件、部分初始化标记不能当作新盘。已初始化但两份均缺失/损坏时禁用新离散动作。
+产品的持久初始化标记在两份日志写入并读回校验后写入并验证，成功后才进入 READY。标记值 0 表示可证明从未完成首次建账并开放持久离散动作受理，1 表示已使用，损坏或不可判定返回 -1。
+
+两槽都无有效副本时，只有初始化标记为 0 且至少一个文件明确不存在，才允许重建空日志。这覆盖首份上传留下残片的冷启恢复。410 open failure 仍须经 exact-name QFLST 证明文件不存在，通用 ERROR 直接失败。两槽均存在但无有效副本，或标记为已使用、损坏或不可判定且无有效副本时，拒绝清空重建并禁用新离散动作。
 
 日志每次提交把新集合写入并回读两个副本，之后才释放执行或首次响应。这样在已受理后丢失一个副本时，剩余有效副本仍含保护记录。代价是一个成功动作的 PREPARED/FINAL 共四次整快照写入和对应回读，需要产品确认 UFS 时延、写入频率及 5 秒等短有效期的余量；异步等待后仍检查有效期，超时不能执行旧意图。
 
@@ -88,6 +90,8 @@ ABoxMqttEc800_UseV4Backoff(&bridge.transport, device_boot_seed);
 ## 7. 回归入口与范围
 
 复用 `build/host` 的 CMake/CTest；`abox_mqtt_request_test`、`abox_cloud_v4_test`、`abox_mqtt_backoff_test`、`abox_time_client_test`、`abox_mqtt_idem_ufs_test`、`abox_ec800_ufs_at_test` 覆盖公共流程。幂等组合测试包含预备/最终快照的每个写入前缀和轮询边界重启，文件 backend 测试使用真实公共 AT 核心。
+
+首次建账两槽的截断、介质损坏拒绝重建和已提交记录保留的证据见 [UFS 日志恢复验证](verification/ufs_journal/README.md)。
 
 固定摘要/Number 向量继续使用 `abox_mqtt_digest_vectors`、`abox_mqtt_numbers` 和 `tools/validate_mqtt_v4.py`。公共 Boot 二进制、App/State/配置页边界不因这些 App 组件调整。
 

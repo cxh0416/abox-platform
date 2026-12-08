@@ -99,7 +99,8 @@ void ABoxUfsJournal_Poll(ABoxUfsJournal *j, uint32_t now)
                 }
             }
             if (!j->slot) { j->slot=1; return; }
-            if (!j->found && (j->absent!=2 || j->port.initialized(j->port.context)!=0 ||
+            /* A torn first copy can leave a file before the virgin marker is committed. */
+            if (!j->found && (j->absent==0 || j->port.initialized(j->port.context)!=0 ||
                 !j->port.decode(j->port.context,NULL,0))) { fail(j); return; }
             /* Mirror the recovered set before actions can start. A later loss
              * of one file must not silently remove a protected reservation. */
