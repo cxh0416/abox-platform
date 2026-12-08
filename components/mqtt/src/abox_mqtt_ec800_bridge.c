@@ -45,6 +45,7 @@ static void on_state(void *user, ABoxMqttEc800State state)
 static void on_modem_reset(void *user)
 {
     ABoxMqttEc800Bridge *bridge = (ABoxMqttEc800Bridge *)user;
+    bridge->background_leased = 0U;
     bridge->iccid_requested = 0U;
     if (bridge->hooks->modem_reset)
         bridge->hooks->modem_reset(bridge->hooks->context);
@@ -99,6 +100,7 @@ void ABoxMqttEc800Bridge_OnModemReset(ABoxMqttEc800Bridge *bridge,
                                        uint32_t now_ms)
 {
     if (!bridge || !bridge->initialized) return;
+    bridge->background_leased = 0U;
     ABoxMqttReceipt_Invalidate(&bridge->receipt);
     ABoxMqttEc800_OnModemReset(&bridge->transport, now_ms);
     ABoxEc800Iccid_OnModemReset(&bridge->iccid);
@@ -148,6 +150,7 @@ int ABoxMqttEc800Bridge_Publish(ABoxMqttEc800Bridge *bridge,
                                  uint64_t *operation)
 {
     if (!bridge || !bridge->initialized || !topic || !payload || !operation ||
+        bridge->background_leased ||
         bridge->receipt.status == ABOX_MQTT_RECEIPT_PENDING ||
         !ABoxMqttEc800_Publish(&bridge->transport, topic,
                                 (const uint8_t *)payload, strlen(payload),
@@ -164,10 +167,28 @@ void ABoxMqttEc800Bridge_CancelPublish(ABoxMqttEc800Bridge *bridge)
 int ABoxMqttEc800Bridge_CanRunBackgroundAt(const ABoxMqttEc800Bridge *bridge)
 {
     return bridge && bridge->initialized &&
+           !bridge->background_leased &&
            ABoxMqttEc800_IsReady(&bridge->transport) &&
            !bridge->transport.publish_active &&
            !ABoxEc800At_IsBusy(bridge->at) &&
            !ABoxMqttEc800Rx_IsCollecting(&bridge->transport.rx);
+}
+
+int ABoxMqttEc800Bridge_AcquireBackgroundAt(ABoxMqttEc800Bridge *bridge)
+{
+    if (!ABoxMqttEc800Bridge_CanRunBackgroundAt(bridge)) return 0;
+    bridge->background_leased = 1U;
+    return 1;
+}
+
+void ABoxMqttEc800Bridge_ReleaseBackgroundAt(ABoxMqttEc800Bridge *bridge)
+{
+    if (bridge) bridge->background_leased = 0U;
+}
+
+int ABoxMqttEc800Bridge_IsBackgroundAtActive(const ABoxMqttEc800Bridge *bridge)
+{
+    return bridge && bridge->initialized && bridge->background_leased;
 }
 
 int ABoxMqttEc800Bridge_RequestIccid(ABoxMqttEc800Bridge *bridge,

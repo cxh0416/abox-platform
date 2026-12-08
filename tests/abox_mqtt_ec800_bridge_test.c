@@ -35,6 +35,45 @@ static void publish_event(void *context, uint64_t operation,
     if (event == ABOX_MQTT_EC800_PUBLISH_CONFIRMED) ++fixture->confirms;
 }
 
+static void test_background_at(ABoxMqttEc800Bridge *bridge, ABoxEc800At *at)
+{
+    static const uint8_t accepted[] = "> \r\nOK\r\n";
+    static const uint8_t acknowledged[] = "+QMTPUBEX: 0,1,0\r\n";
+    static const uint8_t reset[] = "RDY\r\n";
+    uint64_t operation = 0U;
+
+    bridge->transport.state = ABOX_MQTT_EC800_READY;
+    ABoxMqttEc800Bridge_SetSecurityReady(bridge, 1U);
+    assert(ABoxMqttEc800Bridge_AcquireBackgroundAt(bridge));
+    assert(ABoxMqttEc800Bridge_IsBackgroundAtActive(bridge));
+    assert(!ABoxMqttEc800Bridge_AcquireBackgroundAt(bridge));
+    assert(!ABoxMqttEc800Bridge_CanRunBackgroundAt(bridge));
+    assert(!ABoxMqttEc800Bridge_Publish(bridge, "a/b", "status", 1U, 0U, &operation));
+    assert(!operation && !ABoxEc800At_IsBusy(at));
+
+    ABoxMqttEc800Bridge_ReleaseBackgroundAt(bridge);
+    assert(!ABoxMqttEc800Bridge_IsBackgroundAtActive(bridge));
+    assert(ABoxMqttEc800Bridge_CanRunBackgroundAt(bridge));
+    assert(ABoxMqttEc800Bridge_Publish(bridge, "a/b", "status", 1U, 0U, &operation));
+    ABoxEc800At_Task(at);
+    ABoxEc800At_Feed(at, accepted, sizeof(accepted) - 1U);
+    assert(!ABoxEc800At_IsBusy(at));
+    assert(ABoxMqttReceipt_Get(&bridge->receipt, operation) == ABOX_MQTT_RECEIPT_PENDING);
+    assert(!ABoxMqttEc800Bridge_AcquireBackgroundAt(bridge));
+
+    assert(bridge->transport.publish_msg_id == 1U);
+    ABoxEc800At_Feed(at, acknowledged, sizeof(acknowledged) - 1U);
+    assert(ABoxMqttReceipt_Get(&bridge->receipt, operation) == ABOX_MQTT_RECEIPT_CONFIRMED);
+    assert(ABoxMqttEc800Bridge_AcquireBackgroundAt(bridge));
+    ABoxMqttEc800Bridge_OnModemReset(bridge, 11U);
+    assert(!ABoxMqttEc800Bridge_IsBackgroundAtActive(bridge));
+
+    bridge->transport.state = ABOX_MQTT_EC800_READY;
+    assert(ABoxMqttEc800Bridge_AcquireBackgroundAt(bridge));
+    ABoxEc800At_Feed(at, reset, sizeof(reset) - 1U);
+    assert(!ABoxMqttEc800Bridge_IsBackgroundAtActive(bridge));
+}
+
 int main(void)
 {
     Fixture fixture = {0};
@@ -76,6 +115,7 @@ int main(void)
     assert(ABoxMqttEc800Bridge_Init(&bridge, &at, &config, &buffers, &hooks,
                                      ABOX_EC800_OWNER_PRODUCT_BASE + 5U, 0U));
     assert(!ABoxMqttEc800Bridge_CanRunBackgroundAt(&bridge));
+    assert(!ABoxMqttEc800Bridge_AcquireBackgroundAt(&bridge));
     memcpy(topic, "a/b", 3U);
     memcpy(payload, "test", 4U);
     bridge.transport.callbacks.message(bridge.transport.callbacks.user,
@@ -114,5 +154,8 @@ int main(void)
     assert(ABoxMqttReceipt_Get(&bridge.receipt, 18U) == ABOX_MQTT_RECEIPT_FAILED);
     ABoxMqttEc800Bridge_SetPaused(&bridge, 1U, 10U);
     assert(bridge.paused == 1U);
+    ABoxMqttEc800Bridge_SetPaused(&bridge, 0U, 10U);
+    ABoxMqttReceipt_Init(&bridge.receipt);
+    test_background_at(&bridge, &at);
     return 0;
 }
