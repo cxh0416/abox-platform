@@ -49,7 +49,8 @@ typedef struct {
      * close on the first timeout. A matching successful publish resets it. */
     uint8_t publish_timeout_limit;
     /* Both zero leave EC800 settings alone. Packet timeout is 1..60 seconds
-     * (5 if only retries are set), retries 0..10. Retry notices are disabled. */
+     * (5 if only retries are set), retries 0..10. Configuration requests
+     * timeout notices off. The transport still handles retransmission notices. */
     uint8_t pkt_timeout_s, retry_times;
 } ABoxMqttEc800Config;
 

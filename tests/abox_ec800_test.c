@@ -114,6 +114,33 @@ static void test_http_post_waits_for_payload_and_result_urc(void)
     assert(g_done_count == 1U && g_done_result == ABOX_EC800_RESULT_OK);
 }
 
+static void test_mqtt_retransmission_keeps_at_active(void)
+{
+    ABoxEc800At at;
+    const ABoxEc800AtPort port = {.tick_ms = tick_ms, .write = write_data};
+    const char retry[] = "+QMTPUBEX: 0,1,1,1\r\n";
+    const char delivered[] = "+QMTPUBEX: 0,1,0\r\n";
+    g_done_count = 0U;
+    assert(ABoxEc800At_Init(&at, &port));
+    assert(ABoxEc800At_Submit(&at, "AT+QMTPUBEX=0,1,1,0,\"a\",4", ABOX_EC800_OWNER_MQTT,
+                              ABOX_EC800_PRIORITY_NORMAL, 1000U, done, 0));
+    ABoxEc800At_Task(&at);
+    ABoxEc800At_Feed(&at, (const uint8_t *)"> ", 2U);
+    assert(ABoxEc800At_SendPayload(&at, ABOX_EC800_OWNER_MQTT, (const uint8_t *)"test", 4U));
+    assert(ABoxEc800At_Submit(&at, "AT", ABOX_EC800_OWNER_OTA,
+                              ABOX_EC800_PRIORITY_NORMAL, 1000U, done, 0));
+    ABoxEc800At_Feed(&at, (const uint8_t *)retry, sizeof(retry) - 1U);
+    ABoxEc800At_Task(&at);
+    assert(g_done_count == 0U && ABoxEc800At_IsActive(&at, ABOX_EC800_OWNER_MQTT));
+    assert(!ABoxEc800At_IsActive(&at, ABOX_EC800_OWNER_OTA));
+
+    ABoxEc800At_Feed(&at, (const uint8_t *)delivered, sizeof(delivered) - 1U);
+    assert(g_done_count == 1U && g_done_result == ABOX_EC800_RESULT_OK);
+    assert(!ABoxEc800At_IsActive(&at, ABOX_EC800_OWNER_MQTT));
+    ABoxEc800At_Task(&at);
+    assert(ABoxEc800At_IsActive(&at, ABOX_EC800_OWNER_OTA));
+}
+
 static void test_raw_split_and_dynamic_owner(void)
 {
     ABoxEc800At at;
@@ -410,6 +437,7 @@ int main(void)
     test_credentials_never_reach_line_observers();
     test_async_direct_command();
     test_http_post_waits_for_payload_and_result_urc();
+    test_mqtt_retransmission_keeps_at_active();
     test_raw_split_and_dynamic_owner();
     test_owner_routing_and_raw_urc_glue();
     test_dma_half_full_and_wrap();

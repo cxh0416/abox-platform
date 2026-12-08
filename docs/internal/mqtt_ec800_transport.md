@@ -27,7 +27,9 @@
 
 `ABoxMqttEc800_Publish` 返回的是排队成功及操作标识。`QMTPUBEX` 的 QoS0 `msgid` 必须为 0；QoS1 使用非零递增 ID。回调的 `SUBMITTED` 表示 payload 已交给模组，`CONFIRMED` 表示收到对应消息 ID 的模组结果；两者均不能证明 Broker 或业务消费端已接收。发布超时或无法安全取消活动 AT 命令时锁定 AT，必须物理复位并调用 AT 与 transport 的复位入口后复用。
 
-旧式 `+QMTRECV` 的引号包裹 JSON 有两种实际形式：内部引号带反斜杠，或内部引号原样输出。兼容解析器在首字节为 `{`/`[` 时按第二字节区分，原样形式按 JSON 嵌套结束交付，避免仅把首个 `{` 送给产品协议解析器。发布返回失败时 transport 请求关闭重连；若关闭无法确认则进入 BLOCKED，产品需重启模组后才能继续使用 AT。
+EC800E 手册将 `AT+QMTCFG="timeout"` 的 `<timeout_notice>` 定义为数据包传输超时的上报开关，`0` 请求关闭上报。公共配置传入 `0` 时，现场仍观察到 `+QMTPUBEX` 重传通知。`+QMTPUBEX` 和 `+QMTSUB` 的 `result=1` 都表示重传。收到与当前命令匹配的重传通知后，transport 按原来的发布或订阅时限等待终态。`result=0` 确认成功，`result=2` 表示失败。发布命令在等待 AT `OK` 时仍持有 AT 占用，匹配的终态可以兜底结束该 AT 命令。 [EC600E-CN 和 EC800E-CN MQTT 应用指导](https://forumschinese.quectel.com/uploads/short-url/kNSy9GeYyjfvP9OyHCLWOtqFMM8.pdf)
+
+旧式 `+QMTRECV` 的引号包裹 JSON 有两种实际形式：内部引号带反斜杠，或内部引号原样输出。兼容解析器在首字节为 `{`/`[` 时按第二字节区分，原样形式按 JSON 嵌套结束交付，避免仅把首个 `{` 送给产品协议解析器。发布返回终态失败时 transport 请求关闭重连；若关闭无法确认则进入 BLOCKED，产品需重启模组后才能继续使用 AT。
 
 `ABoxMqttEc800_Stop` 只有在 QMTDISC、QMTCLOSE 和迟到 URC 排空窗口结束后返回 1；返回 -1 表示状态不确定。配置更新只允许在 IDLE 或 PAUSED，工作区只允许在 PAUSED 且 AT 无未完成命令时借出，归还时重置 RX。runtime 提供可选 `mqtt_stop` 回调；产品接入时须使用此回调把关闭权交给 transport，避免 runtime 和 transport 双方各发一套 QMTDISC/QMTCLOSE。
 

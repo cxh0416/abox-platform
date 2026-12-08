@@ -82,7 +82,7 @@ static int result_urc(const ABoxEc800At *at, const uint8_t *line,
         int delivery;
         if (sscanf(command, "AT+QMTPUBEX=%lu,%lu", &a, &b) == 2 &&
             sscanf((const char *)line, "+QMTPUBEX: %lu,%lu,%d", &client, &id, &delivery) == 3 &&
-            client == a && id == b) {
+            client == a && id == b && delivery != 1) {
             *result = ABOX_EC800_RESULT_OK;
             return 1;
         }

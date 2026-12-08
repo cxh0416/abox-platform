@@ -186,6 +186,7 @@ static void event(ABoxEc800Event kind, const uint8_t *bytes,
             ++m->counters.stale_publish;
             return;
         }
+        if (result == 1) return;
         if (result == 0) m->consecutive_publish_timeouts = 0U;
         published(m, result == 0 ? ABOX_MQTT_EC800_PUBLISH_CONFIRMED
                                   : ABOX_MQTT_EC800_PUBLISH_FAILED);
@@ -212,8 +213,10 @@ static void event(ABoxEc800Event kind, const uint8_t *bytes,
         ++m->counters.urc_rejected;
     count = numbers(line, "+QMTSUB:", &client, &id, &result);
     if (count == 3 && m->state == ABOX_MQTT_EC800_SUBSCRIBING &&
-        client == m->config.client_index && id == m->pending_sub_msg_id)
-        m->urc_pending = result == 0 || result == 1 ? URC_OK : URC_FAILED;
+        client == m->config.client_index && id == m->pending_sub_msg_id) {
+        if (result == 1) return;
+        m->urc_pending = result == 0 ? URC_OK : URC_FAILED;
+    }
     else if (count > 0 && !strncmp(line, "+QMTSUB:", 8U))
         ++m->counters.urc_rejected;
     if (!strncmp(line, "+QMTSTAT:", 9U) &&

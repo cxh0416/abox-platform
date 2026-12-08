@@ -282,6 +282,76 @@ static void expire_publish(Fixture *f)
     assert(!f->mqtt.publish_active);
 }
 
+static void test_publish_retransmission(const ABoxMqttEc800Config *config,
+                                        const ABoxMqttEc800Buffers *buffers)
+{
+    static const struct {
+        const char *prompt_response;
+        const char *final_response;
+        uint8_t at_pending;
+        ABoxMqttEc800State final_state;
+    } cases[] = {
+        {"> \r\n", "+QMTPUBEX: 0,1,0\r\n", 1U, ABOX_MQTT_EC800_READY},
+        {"> \r\nOK\r\n", "+QMTPUBEX: 0,1,2\r\n", 0U, ABOX_MQTT_EC800_CLOSING},
+        {"> \r\nOK\r\n", NULL, 0U, ABOX_MQTT_EC800_CLOSING},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        Fixture f = {0};
+        assert(start_transport(&f, config, buffers));
+        connect_session(&f);
+        uint64_t operation = start_publish(&f, 1U);
+        assert(f.mqtt.publish_msg_id == 1U);
+        feed(&f, cases[i].prompt_response);
+        assert(f.submitted == 1U && f.mqtt.command_pending == cases[i].at_pending);
+        const uint32_t last_publish = f.mqtt.last_publish_ms;
+
+        ++f.now;
+        feed(&f, "+QMTPUBEX: 0,1,1,1\r\n");
+        cycle(&f);
+        assert(f.mqtt.state == ABOX_MQTT_EC800_READY && f.mqtt.publish_active);
+        assert(!f.mqtt.close_requested && !f.failed && !f.confirmed);
+        assert(!f.mqtt.counters.stale_publish && f.mqtt.last_publish_ms == last_publish);
+        assert(f.mqtt.command_pending == cases[i].at_pending);
+        assert(ABoxEc800At_IsActive(&f.at, ABOX_EC800_OWNER_MQTT) == cases[i].at_pending);
+
+        if (cases[i].final_response) {
+            feed(&f, cases[i].final_response);
+            cycle(&f);
+        } else {
+            expire_publish(&f);
+        }
+        assert(!f.mqtt.publish_active && !f.mqtt.command_pending);
+        assert(!ABoxEc800At_IsActive(&f.at, ABOX_EC800_OWNER_MQTT));
+        assert(f.mqtt.state == cases[i].final_state && f.last_operation == operation);
+        assert(f.confirmed == (cases[i].final_state == ABOX_MQTT_EC800_READY));
+        assert(f.failed == (cases[i].final_state == ABOX_MQTT_EC800_CLOSING));
+        assert(f.mqtt.counters.publish_timeout == (cases[i].final_response == NULL));
+    }
+}
+
+static void test_subscribe_retransmission(const ABoxMqttEc800Config *config,
+                                          const ABoxMqttEc800Buffers *buffers)
+{
+    static const struct { const char *response; ABoxMqttEc800State state; } cases[] = {
+        {"+QMTSUB: 0,1,0,1\r\n", ABOX_MQTT_EC800_READY},
+        {"+QMTSUB: 0,1,2\r\n", ABOX_MQTT_EC800_CLOSING},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        Fixture f = {0};
+        assert(start_transport(&f, config, buffers));
+        configure_session(&f);
+        answer(&f, "AT+QMTOPEN", "OK\r\n+QMTOPEN: 0,0\r\n");
+        answer(&f, "AT+QMTCONN", "OK\r\n+QMTCONN: 0,0,0\r\n");
+        answer(&f, "AT+QMTSUB=0,1,", "OK\r\n+QMTSUB: 0,1,1,1\r\n");
+        assert(f.mqtt.state == ABOX_MQTT_EC800_SUBSCRIBING);
+        assert(f.mqtt.pending_sub_msg_id == 1U && !f.mqtt.counters.urc_rejected);
+        feed(&f, cases[i].response);
+        cycle(&f);
+        cycle(&f);
+        assert(f.mqtt.state == cases[i].state);
+    }
+}
+
 static void test_publish_hard_timeouts(ABoxMqttEc800Config config, const ABoxMqttEc800Buffers *buffers)
 {
     static const struct { uint8_t limit, qos; const char *response; ABoxMqttEc800State state; } cases[] = {
@@ -331,9 +401,15 @@ static void test_qos1_timeout_limit(ABoxMqttEc800Config config, const ABoxMqttEc
     assert(f.mqtt.publish_msg_id == 1U);
     feed(&f, "+QMTPUBEX: 0,65535,0\r\n> \r\n+QMTPUBEX: 0,65535,2\r\n+QMTPUBEX: 1,1,0\r\n");
     assert(f.mqtt.command_pending && ABoxEc800At_IsActive(&f.at, ABOX_EC800_OWNER_MQTT));
-    feed(&f, "OK\r\n+QMTPUBEX: 0,65535,2\r\n");
-    assert(f.mqtt.counters.stale_publish == 5U && f.mqtt.publish_active && !f.mqtt.command_pending);
+    feed(&f, "OK\r\n+QMTPUBEX: 0,65535,2\r\n+QMTPUBEX: 0,65535,1,1\r\n");
+    assert(f.mqtt.counters.stale_publish == 6U && f.mqtt.publish_active && !f.mqtt.command_pending);
     assert(!f.confirmed && f.failed == 1U && !f.mqtt.close_requested && f.mqtt.consecutive_publish_timeouts == 1U);
+    const uint32_t last_publish = f.mqtt.last_publish_ms;
+    ++f.now;
+    feed(&f, "+QMTPUBEX: 0,1,1,1\r\n");
+    assert(f.mqtt.counters.stale_publish == 6U && f.mqtt.publish_active && !f.mqtt.close_requested);
+    assert(!f.confirmed && f.failed == 1U && f.mqtt.consecutive_publish_timeouts == 1U);
+    assert(f.mqtt.last_publish_ms == last_publish);
     feed(&f, "+QMTPUBEX: 0,1,0\r\n");
     assert(f.confirmed == 1U && f.last_operation == operation && !f.mqtt.consecutive_publish_timeouts);
 
@@ -418,6 +494,8 @@ int main(void)
     buffers.publish_payload = outgoing; buffers.publish_capacity = sizeof(outgoing);
     test_queue_retry(&config,&buffers);
     test_packet_timeout_config(config, &buffers);
+    test_publish_retransmission(&config, &buffers);
+    test_subscribe_retransmission(&config, &buffers);
     test_publish_hard_timeouts(config, &buffers);
     test_qos1_timeout_limit(config, &buffers, 2U);
     test_qos1_timeout_limit(config, &buffers, UINT8_MAX);
