@@ -18,6 +18,9 @@ uint8_t MQTT_Core_IsReady(void) { return online; }
 uint8_t MQTT_Core_IsConnected(void) { return online; }
 uint8_t OtaService_IsProvisioned(void) { return 1; }
 uint8_t OtaService_IsBusy(void) { return 0; }
+#ifdef PRODUCT_SWEEPER
+uint8_t SweeperEnrollment_DeviceCaReady(void *user) { (void)user; return 1; }
+#endif
 #ifdef PATROL_MQTT_RUNTIME_H
 uint8_t PatrolEnrollment_PrepareMqttCa(void) { return 1; }
 #endif

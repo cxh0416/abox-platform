@@ -119,6 +119,8 @@ int ABoxEnrollmentService_Init(ABoxEnrollmentService *s,ABoxEc800At *at,ABoxEc80
 }
 int ABoxEnrollmentService_RequirePsk(ABoxEnrollmentService *s,const uint8_t *pem,uint32_t n)
 { assert(s->initialized && pem && n==2); ++ca_calls; s->initialized=ca_status; return ca_status; }
+int ABoxEnrollmentService_UseDeviceCa(ABoxEnrollmentService *s,const uint8_t *pem,uint32_t n)
+{ return ABoxEnrollmentService_RequirePsk(s,pem,n); }
 """
 if patrol:
     enroll += """
