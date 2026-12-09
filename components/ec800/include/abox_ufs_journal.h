@@ -2,7 +2,8 @@
 #define ABOX_UFS_JOURNAL_H
 #include <stddef.h>
 #include "abox_ec800_ufs.h"
-/* Fixed-size A/B files; payload codec and namespace are supplied by the owner.
+/* A/B snapshots with a bounded wire size; the owner supplies the payload codec
+ * and namespace. The loader also accepts legacy padded snapshots.
  * Buffer is borrowed for the entire transaction; its final byte is reserved
  * for EOF/overlong-file detection. No private snapshot copy. */
 typedef struct {
@@ -19,13 +20,16 @@ typedef struct {
     ABoxUfsJournalPort port;
     const char *paths[2];
     uint8_t *buffer;
-    size_t size, payload_capacity;
+    size_t size, payload_capacity, wire_size;
     uint32_t sequence, crc, expected_crc, started;
-    uint8_t state, slot, current, found, absent, leased, copies, submitted;
+    uint8_t state, slot, current, found, absent, leased, copies, submitted, padded_writes;
 } ABoxUfsJournal;
 int ABoxUfsJournal_Init(ABoxUfsJournal *journal, const ABoxEc800UfsPort *files,
     const ABoxUfsJournalPort *port, const char *path_a, const char *path_b,
     uint8_t *buffer, size_t buffer_size);
+/* Init defaults to compact writes. Change mode between transactions only.
+ * Load repairs use this mode too. Modem reset preserves the selection. */
+int ABoxUfsJournal_SetPaddedWrites(ABoxUfsJournal *journal, int padded);
 /* Load/recover or save. A declined resource acquisition is retryable. */
 int ABoxUfsJournal_Load(ABoxUfsJournal *journal, uint32_t now);
 int ABoxUfsJournal_Save(ABoxUfsJournal *journal, uint32_t now);

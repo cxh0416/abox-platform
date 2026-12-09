@@ -90,7 +90,7 @@ ABoxMqttIdemMatch ABoxMqttIdem_Find(const ABoxMqttIdempotency *c,
 uint16_t ABoxMqttIdem_Begin(ABoxMqttIdempotency *c, const char *id, const uint8_t digest[32],
     uint64_t expires, const ABoxClockSnapshot *clock, size_t *index)
 {
-    size_t i; uint16_t code; ABoxMqttIdemMatch match;
+    size_t i,slot; uint16_t code; ABoxMqttIdemMatch match;
     if (!c || !index || !ABoxMqttV4_IdValid(id,ABOX_MQTT_ID_REQUEST) || !digest ||
         !expires || expires>9007199254740991ULL) return 4001;
     match=ABoxMqttIdem_Find(c,id,digest,index);
@@ -98,21 +98,26 @@ uint16_t ABoxMqttIdem_Begin(ABoxMqttIdempotency *c, const char *id, const uint8_
     if (c->backend) return c->backend->begin(c->backend_context,id,digest,expires,clock,index);
     if (c->active<c->count) return 4003;
     code=ABoxMqttV4_CheckExpiry(clock,expires); if (code!=200) return code;
+    slot=c->count;
     for (i=0;i<c->count;++i) {
         ABoxMqttIdemEntry *e=&c->entries[i];
-        if (!e->state || ((e->state==ABOX_IDEM_FINAL || e->state==ABOX_IDEM_INTERRUPTED) &&
+        if ((e->state==ABOX_IDEM_FINAL || e->state==ABOX_IDEM_INTERRUPTED) &&
             clock->mono_ms>=e->protect_mono && clock->utc_ms>=clock->error_ms &&
-            clock->utc_ms-clock->error_ms>ABoxMqttV4_IdempotencyProtectUntil(e->expires_at))) {
-            uint64_t until=ABoxMqttV4_IdempotencyProtectUntil(expires);
-            uint64_t lower=clock->utc_ms>clock->error_ms ? clock->utc_ms-clock->error_ms : 0;
-            uint64_t remaining=until>lower ? until-lower : 0;
-            memset(e,0,sizeof(*e)); strcpy(e->request_id,id); memcpy(e->digest,digest,32);
-            e->expires_at=expires; e->state=ABOX_IDEM_PREPARING;
-            e->protect_mono=UINT64_MAX-clock->mono_ms<remaining ? UINT64_MAX : clock->mono_ms+remaining;
-            c->active=i; c->committing=0; *index=i; return 200;
+            clock->utc_ms-clock->error_ms>ABoxMqttV4_IdempotencyProtectUntil(e->expires_at)) {
+            memset(e,0,sizeof(*e));
+            memset(c->responses+i*c->response_capacity,0,c->response_capacity);
         }
+        if (slot==c->count && !e->state) slot=i;
     }
-    return 4003;
+    if (slot==c->count) return 4003;
+    ABoxMqttIdemEntry *e=&c->entries[slot];
+    uint64_t until=ABoxMqttV4_IdempotencyProtectUntil(expires);
+    uint64_t lower=clock->utc_ms>clock->error_ms ? clock->utc_ms-clock->error_ms : 0;
+    uint64_t remaining=until>lower ? until-lower : 0;
+    memset(e,0,sizeof(*e)); strcpy(e->request_id,id); memcpy(e->digest,digest,32);
+    e->expires_at=expires; e->state=ABOX_IDEM_PREPARING;
+    e->protect_mono=UINT64_MAX-clock->mono_ms<remaining ? UINT64_MAX : clock->mono_ms+remaining;
+    c->active=slot; c->committing=0; *index=slot; return 200;
 }
 void ABoxMqttIdem_Invalidate(ABoxMqttIdempotency *c)
 {

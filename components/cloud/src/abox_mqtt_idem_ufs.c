@@ -39,6 +39,8 @@ int ABoxMqttIdemUfs_Init(ABoxMqttIdemUfs *s, const char *id,
     return ABoxMqttIdem_Init(&s->cache,id,entries,count,responses,response_capacity,&cache) &&
         ABoxUfsJournal_Init(&s->journal,files,&journal,a,b,buffer,size);
 }
+int ABoxMqttIdemUfs_SetPaddedWrites(ABoxMqttIdemUfs *s, int padded)
+{ return s && ABoxUfsJournal_SetPaddedWrites(&s->journal,padded); }
 int ABoxMqttIdemUfs_Load(ABoxMqttIdemUfs *s, uint64_t mono)
 {
     if (!s || s->loading || s->loaded) return 0;

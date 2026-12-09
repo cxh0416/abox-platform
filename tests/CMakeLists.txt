@@ -350,7 +350,8 @@ foreach(case IN ITEMS mqtt_request:mqtt_request cloud_v4:cloud_v4
     target_link_libraries(abox_${name}_test PRIVATE abox::${module})
     add_test(NAME abox_${name}_test COMMAND abox_${name}_test)
 endforeach()
-foreach(scenario IN ITEMS first_slot0_cut first_slot1_cut initialized_media_damage virgin_both_slots_damaged)
+foreach(scenario IN ITEMS first_slot0_cut first_slot1_cut initialized_media_damage virgin_both_slots_damaged
+        compact_transfers legacy_migration padded_transfers malformed_wire expiry_cleanup transfer_reset)
     add_test(NAME abox_mqtt_idem_ufs_${scenario} COMMAND abox_mqtt_idem_ufs_test ${scenario})
 endforeach()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

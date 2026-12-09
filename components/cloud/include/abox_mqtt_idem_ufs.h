@@ -22,6 +22,8 @@ int ABoxMqttIdemUfs_Init(ABoxMqttIdemUfs *store, const char *device_id,
     ABoxMqttIdemEntry *entries, size_t count, uint8_t *responses, size_t response_capacity,
     const ABoxEc800UfsPort *files, const ABoxMqttIdemUfsPort *resources,
     const char *path_a, const char *path_b, uint8_t *workspace, size_t workspace_size);
+/* Select the format of subsequent writes, including Load repairs. */
+int ABoxMqttIdemUfs_SetPaddedWrites(ABoxMqttIdemUfs *store, int padded);
 int ABoxMqttIdemUfs_Load(ABoxMqttIdemUfs *store, uint64_t mono_ms);
 void ABoxMqttIdemUfs_Poll(ABoxMqttIdemUfs *store, uint64_t mono_ms);
 void ABoxMqttIdemUfs_OnModemReset(ABoxMqttIdemUfs *store);
