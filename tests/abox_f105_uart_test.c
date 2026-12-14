@@ -11,6 +11,19 @@ static ABoxF105UartRegisters uart[6];
 static ABoxF105DmaChannel dma[2][7];
 static uint32_t flags[2][7], lock, clock_tick;
 static unsigned inject_boundary,irq_during_poll;
+static unsigned discards, refills;
+/* Plain RAM lacks the F105 status/data read side effects. */
+void ABoxF105Uart_DiscardData(ABoxF105UartRegisters *u)
+{
+    assert(lock && (u->status & 0x3FU));
+    ++discards;
+    u->status &= ~0x3FU;
+    if (refills) {
+        --refills;
+        u->status |= 1U << 5;
+        u->data = 0xEEU;
+    }
+}
 ABoxF105UartRegisters *ABoxF105Uart_Registers(unsigned id) { return &uart[id]; }
 uint32_t ABoxF105Uart_ClockHz(unsigned id) { return id == 1U ? 72000000U : 36000000U; }
 void ABoxF105Uart_EnableClock(unsigned id) { (void)id; }
@@ -101,6 +114,7 @@ int main(void)
     assert(!ABoxUart_StartRx(1U, ABOX_UART_RX_CIRCULAR_DMA, buffer, 8U));
     ABoxDmaResource_Release(1U,5U);
     assert(ABoxUart_StartRx(1U, ABOX_UART_RX_CIRCULAR_DMA, buffer, 8U));
+    assert(!ABoxUart_FlushRx(1U) && !discards);
     assert(!ABoxDmaResource_Claim(1U,5U));
     dma_event(1U,5U,4U,4U);
     uart[1].status = (1U<<4); dma[0][4].count = 2U; ABoxUart_Irq(1U);
@@ -191,7 +205,36 @@ int main(void)
         assert(ABoxUart_StartRx(5U,ABOX_UART_RX_FIXED,buffer,2U));
         assert(!ABoxUart_Send(5U,tx,2U) && ABoxUart_AbortRx(5U));
         assert(ABoxUart_Send(5U,tx,2U) && !ABoxUart_StartRx(5U,ABOX_UART_RX_FIXED,buffer,2U));
-        assert(ABoxUart_AbortTx(5U) && ABoxUart_Close(5U));
+        assert(ABoxUart_AbortTx(5U));
+        {
+            const unsigned old_rx = rx_count, old_errors = err_count;
+            const uint32_t tx_ready = (1U << 7) | (1U << 6);
+            assert(ABoxUart_LastError(5U) == ABOX_UART_ERROR_FRAMING);
+            uart[5].status = tx_ready;
+            assert(ABoxUart_SendBlocking(5U, tx, sizeof(tx), 30U));
+            uart[5].status |= 0x3FU; /* PE, FE, NE, ORE, IDLE and RXNE */
+            uart[5].data = 0xDDU;
+            ABoxUart_Irq(5U);
+            assert(err_count == old_errors && rx_count == old_rx);
+            refills = 2U;
+            assert(ABoxUart_FlushRx(5U));
+            assert(discards == 3U && uart[5].status == tx_ready && !ABoxUart_LastError(5U));
+            assert(ABoxUart_StartRx(5U, ABOX_UART_RX_IDLE, buffer, sizeof(buffer)));
+            ABoxUart_Irq(5U);
+            assert(!ABoxUart_FlushRx(5U) && err_count == old_errors && rx_count == old_rx);
+            uart[5].status = 1U << 5; uart[5].data = 0x31U; ABoxUart_Irq(5U);
+            uart[5].status |= 1U << 4; uart[5].data = 0x32U; ABoxUart_Irq(5U);
+            assert(rx_count == old_rx + 1U && positions[old_rx] == 2U && err_count == old_errors);
+            assert(buffer[0] == 0x31U && buffer[1] == 0x32U);
+            uart[5].status = (1U << 4) | (1U << 2); /* IDLE + noise without data */
+            assert(ABoxUart_FlushRx(5U) && !uart[5].status);
+            uart[5].status = 1U << 5;
+            refills = 100U;
+            assert(!ABoxUart_FlushRx(5U) && !lock && refills);
+            refills = 0U;
+            assert(ABoxUart_FlushRx(5U));
+        }
+        assert(ABoxUart_Close(5U));
         extra.mode=ABOX_UART_IRDA;extra.options.irda.low_power=1U;extra.options.irda.prescaler=10U;
         assert(ABoxUart_Open(4U,&extra) && uart[4].guard==10U && (uart[4].control3 & 6U)==6U);
         assert(ABoxUart_Close(4U));extra.options.irda.low_power=0U;assert(!ABoxUart_Open(4U,&extra));

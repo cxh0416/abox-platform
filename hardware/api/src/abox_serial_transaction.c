@@ -40,10 +40,10 @@ int ABoxSerialTransaction_BeginWithSend(ABoxSerialTransaction *t,
     __atomic_store_n(&t->head, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&t->tail, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&t->error, 0U, __ATOMIC_RELEASE);
-    if (!ABoxUart_StartRx(t->uart, ABOX_UART_RX_IDLE, t->rx, sizeof(t->rx))) return 0;
-    if (send(t->uart, request, size, timeout_ms)) return 1;
-    (void)ABoxUart_AbortRx(t->uart);
-    return 0;
+    if (!send(t->uart, request, size, timeout_ms)) return 0;
+    /* TX and RS485 turnaround can latch errors even with RX interrupts off. */
+    if (!ABoxUart_FlushRx(t->uart)) return 0;
+    return ABoxUart_StartRx(t->uart, ABOX_UART_RX_IDLE, t->rx, sizeof(t->rx));
 }
 int ABoxSerialTransaction_Begin(ABoxSerialTransaction *t, const uint8_t *request,
                                 uint16_t size, uint32_t timeout_ms)

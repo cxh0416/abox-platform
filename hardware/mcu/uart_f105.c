@@ -316,10 +316,19 @@ int ABoxUart_ReceiveBlocking(ABoxUartId id,uint8_t *data,uint16_t length,uint32_
 int ABoxUart_FlushRx(ABoxUartId id)
 {
     Uart *s = state(id); ABoxF105UartRegisters *u; uint32_t key;
+    unsigned remaining = 8U;
     if (!s) return 0;
     key = ABoxCritical_Enter();
     if (!s->opened || s->rx_active) { ABoxCritical_Exit(key); return 0; }
-    u = ABoxF105Uart_Registers(id); (void)u->status; (void)u->data;
+    u = ABoxF105Uart_Registers(id);
+    /* SR then DR clears errors and IDLE even without RXNE. Allow refills
+     * of the single data register, but never spin with interrupts masked. */
+    while (u->status & (U_PE | U_FE | U_NE | U_ORE | U_IDLE | U_RXNE)) {
+        if (!remaining) { ABoxCritical_Exit(key); return 0; }
+        --remaining;
+        ABoxF105Uart_DiscardData(u);
+    }
+    s->last_error = 0U;
     ABoxCritical_Exit(key); return 1;
 }
 static void stop_tx(unsigned id, Uart *s)

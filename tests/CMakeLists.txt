@@ -578,6 +578,7 @@ endif()
 
 add_executable(abox_f105_uart_test abox_f105_uart_test.c ../hardware/mcu/uart_f105.c
     ../hardware/api/src/abox_dma_resource.c ../components/ec800/src/abox_ec800_rx.c)
+target_compile_definitions(abox_f105_uart_test PRIVATE ABOX_F105_UART_REGISTER_MODEL)
 target_include_directories(abox_f105_uart_test PRIVATE ../hardware/api/include ../hardware/internal/include ../components/core/include ../components/ec800/include)
 add_test(NAME abox_f105_uart_test COMMAND abox_f105_uart_test)
 

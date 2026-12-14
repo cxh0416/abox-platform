@@ -3,8 +3,8 @@
 #include <stdint.h>
 #include "abox_uart.h"
 
-/* One product serial port, one transaction owner. Receive is armed before
- * transmit so a fast response or local echo is retained. A bounded queue
+/* One product serial port, one transaction owner. Receive is armed after
+ * blocking TX and a flush of turnaround noise and local echo. A bounded queue
  * preserves idle-delimited chunks; overflow or UART errors fail the request.
  * Poll and cancellation belong to one task; callbacks execute in the ISR. */
 #ifndef ABOX_SERIAL_TRANSACTION_CHUNK_SIZE
@@ -27,6 +27,7 @@ typedef struct {
 
 /* Bind this instance before use; replaces the serial port event callbacks. */
 int ABoxSerialTransaction_Init(ABoxSerialTransaction *transaction, ABoxUartId uart);
+/* On success, wait for TC and return the transceiver to receive before returning. */
 typedef int (*ABoxSerialTransactionSend)(ABoxUartId uart, const uint8_t *data,
                                         uint16_t size, uint32_t timeout_ms);
 int ABoxSerialTransaction_BeginWithSend(ABoxSerialTransaction *transaction,
